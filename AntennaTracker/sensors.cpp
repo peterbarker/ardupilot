@@ -115,13 +115,7 @@ void Tracker::update_GPS(void)
                 current_loc = gps.location();
                 set_home(current_loc);
 
-                // set system clock for log timestamps
-                uint64_t gps_timestamp = gps.time_epoch_usec();
-                
-                hal.util->set_system_clock(gps_timestamp);
-                
-                // update signing timestamp
-                GCS_MAVLINK::update_signing_timestamp(gps_timestamp);
+                set_system_clock_from_gps(gps);
 
                 if (g.compass_enabled) {
                     // Set compass declination automatically
