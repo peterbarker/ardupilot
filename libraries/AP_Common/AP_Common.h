@@ -170,6 +170,12 @@ bool is_bounded_int32(int32_t value, int32_t lower_bound, int32_t upper_bound);
 #endif
 
 /*
+  Returns true if the system time was reset by this call to
+  set_system_clock_from_gps
+*/
+bool set_system_clock_from_gps(class AP_GPS &gps);
+
+/*
   useful debugging macro for SITL
  */
 #if CONFIG_HAL_BOARD == HAL_BOARD_SITL

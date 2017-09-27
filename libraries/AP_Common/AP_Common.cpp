@@ -19,6 +19,8 @@
 
 #include <AP_HAL/AP_HAL.h>
 #include "AP_Common.h"
+#include <AP_GPS/AP_GPS.h>
+#include <GCS_MAVLink/GCS.h>
 
 extern const AP_HAL::HAL& hal;
 
@@ -35,4 +37,31 @@ bool is_bounded_int32(int32_t value, int32_t lower_bound, int32_t upper_bound)
 
     return false;
 
+}
+
+/*
+  Returns true if the system time was reset by this call to
+  set_system_clock_from_gps
+*/
+static bool system_time_has_been_set_from_gps;
+bool set_system_clock_from_gps(AP_GPS &gps)
+{
+    if (system_time_has_been_set_from_gps) {
+        return false;
+    }
+
+    // if we have a 3d lock
+    if (gps.status() >= AP_GPS::GPS_OK_FIX_3D) {
+        // set system clock for log timestamps and time-based navigation
+        const uint64_t gps_timestamp = gps.time_epoch_usec();
+
+        hal.util->set_system_clock(gps_timestamp);
+
+        // update signing timestamp
+        GCS_MAVLINK::update_signing_timestamp(gps_timestamp);
+        system_time_has_been_set_from_gps = true;
+        return true;
+    }
+
+    return false;
 }
