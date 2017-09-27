@@ -49,10 +49,10 @@ void set_system_clock_from_gps(AP_GPS &gps)
     if (gps.status() >= AP_GPS::GPS_OK_FIX_3D) {
         // set system clock for log timestamps and time-based navigation
         const uint64_t gps_timestamp = gps.time_epoch_usec();
-        const uint64_t current_rtc_ms = hal.util->get_system_clock_ms();
-        const int64_t delta_us = current_rtc_ms*1000-gps_timestamp;
+        const uint64_t current_rtc_us = hal.util->get_system_clock_us();
+        const int64_t delta_us = current_rtc_us - gps_timestamp;
 
-        if (abs(delta_us) < 100) {
+        if (abs(delta_us) < 200) {
             // don't adjust clock too often
             goto out;
         }
@@ -62,22 +62,25 @@ void set_system_clock_from_gps(AP_GPS &gps)
             hal.util->set_system_clock(gps_timestamp);
             goto adjusted;
         }
-        uint64_t adjustment_us;
+        int64_t adjustment_us;
         if (delta_us > 0) {
-            // we don't want system time to go backwards.  Since this
-            // is returned in milliseconds but set in microseconds
-            // we'll trim microseconds but never enough that
-            // milliseconds goes backwards
-            adjustment_us = -delta_us % 1000;
+            // RTC is fast
+            // we don't want system time to go backwards
+            adjustment_us = -current_rtc_us % 1000;
+            if (adjustment_us < -100) {
+                adjustment_us = -100;
+            }
         } else {
-            adjustment_us = delta_us;
+            // RTC is slow
+            adjustment_us = -delta_us;
             if (adjustment_us > 100) {
                 adjustment_us = 100;
             }
         }
 
-        gcs().send_text(MAV_SEVERITY_INFO, "RTC: Drft: %i (rtc=%u gps=%u)", adjustment_us, current_rtc_ms*1000, gps_timestamp);
-        gcs().send_text(MAV_SEVERITY_INFO, "RTC: Drft: %i (delta=%i)", adjustment_us, delta_us);
+        gcs().send_text(MAV_SEVERITY_INFO, "RTC: Drft: rtc=%" PRIu64, current_rtc_us);
+        gcs().send_text(MAV_SEVERITY_INFO, "RTC: Drft: gps=%" PRIu64, gps_timestamp);
+        gcs().send_text(MAV_SEVERITY_INFO, "RTC: Drft: delta=% " PRI64 " adj=%" PRI64, delta_us, adjustment_us);
         hal.util->set_system_clock(gps_timestamp-adjustment_us);
 
     adjusted:
