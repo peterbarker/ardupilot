@@ -146,8 +146,5 @@ bool Copter::far_from_EKF_origin(const Location& loc)
 // possibly update system time based on gps
 void Copter::set_system_time_from_GPS()
 {
-    if (set_system_clock_from_gps(gps)) {
-        ap.system_time_set = true;
-        Log_Write_Event(DATA_SYSTEM_TIME_SET);
-    }
+    set_system_clock_from_gps(gps);
 }
