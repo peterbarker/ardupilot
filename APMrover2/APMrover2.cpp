@@ -387,7 +387,7 @@ void Rover::update_GPS_10Hz(void)
         last_gps_msg_ms = gps.last_message_time_ms();
 
         // set system time if necessary
-        set_system_time_from_GPS();
+        set_system_clock_from_gps(gps);
 #if CAMERA == ENABLED
         camera.update();
 #endif

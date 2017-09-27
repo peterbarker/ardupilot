@@ -313,9 +313,6 @@ private:
     // Flag for if we have g_gps lock and have set the home location in AHRS
     enum HomeState home_is_set = HOME_UNSET;
 
-    // true if the system time has been set from the GPS
-    bool system_time_set;
-
     // true if the compass's initial location has been set
     bool compass_init_location;
 
@@ -444,7 +441,6 @@ private:
     bool set_home_to_current_location(bool lock);
     bool set_home(const Location& loc, bool lock);
     void set_ekf_origin(const Location& loc);
-    void set_system_time_from_GPS();
     void update_home();
 
     // compat.cpp
