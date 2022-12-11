@@ -1946,7 +1946,7 @@ float SIM::measure_distance_at_angle_bf(const Location &location, Rotation orien
     if (count == 0) {
         unlink("/tmp/reset-debug-files");
         unlink("/tmp/rayfile.scr");
-        unlink("/tmp/intersectionsfile.scr");
+        unlink("/tmp/intersections.scr");
         unlink("/tmp/ground-intersections.scr");
     }
 
