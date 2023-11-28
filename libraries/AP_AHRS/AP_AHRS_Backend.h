@@ -20,6 +20,10 @@
  *
  */
 
+#include "AP_AHRS_config.h"
+
+#if AP_AHRS_ENABLED
+
 #include <AP_Math/AP_Math.h>
 #include <inttypes.h>
 #include <AP_Airspeed/AP_Airspeed.h>
@@ -472,3 +476,5 @@ private:
     KeyT last_key;
     uint16_t reset_count;
 };
+
+#endif  // AP_AHRS_ENABLED
