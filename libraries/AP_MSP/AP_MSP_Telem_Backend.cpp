@@ -194,6 +194,7 @@ uint8_t AP_MSP_Telem_Backend::calc_cell_count(const float battery_voltage)
 
 float AP_MSP_Telem_Backend::get_vspeed_ms(void) const
 {
+#if AP_AHRS_ENABLED
     {
         // release semaphore as soon as possible
         AP_AHRS &_ahrs = AP::ahrs();
@@ -203,6 +204,7 @@ float AP_MSP_Telem_Backend::get_vspeed_ms(void) const
             return -v.z;
         }
     }
+#endif
     AP_Baro &_baro = AP::baro();
     WITH_SEMAPHORE(_baro.get_semaphore());
     return _baro.get_climb_rate();
@@ -210,6 +212,7 @@ float AP_MSP_Telem_Backend::get_vspeed_ms(void) const
 
 void AP_MSP_Telem_Backend::update_home_pos(home_state_t &home_state)
 {
+#if AP_AHRS_ENABLED
     AP_AHRS &_ahrs = AP::ahrs();
     WITH_SEMAPHORE(_ahrs.get_semaphore());
     Location loc;
@@ -225,6 +228,7 @@ void AP_MSP_Telem_Backend::update_home_pos(home_state_t &home_state)
     _ahrs.get_relative_position_D_home(alt);
     home_state.rel_altitude_cm = -alt * 100;
     home_state.home_is_set = _ahrs.home_is_set();
+#endif
 }
 
 #if AP_GPS_ENABLED
@@ -280,12 +284,14 @@ void AP_MSP_Telem_Backend::update_battery_state(battery_state_t &battery_state)
 
 void AP_MSP_Telem_Backend::update_airspeed(airspeed_state_t &airspeed_state)
 {
+#if AP_AHRS_ENABLED
     AP_AHRS &ahrs = AP::ahrs();
     WITH_SEMAPHORE(ahrs.get_semaphore());
     airspeed_state.airspeed_have_estimate = ahrs.airspeed_EAS(airspeed_state.airspeed_estimate_ms);
     if (!airspeed_state.airspeed_have_estimate) {
         airspeed_state.airspeed_estimate_ms = 0.0;
     }
+#endif
 }
 
 /*
@@ -312,14 +318,16 @@ void AP_MSP_Telem_Backend::update_flight_mode_str(char *flight_mode_str, uint8_t
           Wind is rendered next to the current flight mode, for the direction we use an UTF8 arrow (bytes 0xE286[nn])
           example: MANU 4m/s ↗
         */
-        AP_AHRS &ahrs = AP::ahrs();
         Vector3f v;
+#if AP_AHRS_ENABLED
+        AP_AHRS &ahrs = AP::ahrs();
         {
             WITH_SEMAPHORE(ahrs.get_semaphore());
             // use the estimate even if it is not marked valid, to
             // preserve existing behaviour
             IGNORE_RETURN(ahrs.get_wind(v));
         }
+#endif
         bool invert_wind = false;
 #if OSD_ENABLED
         AP_MSP *msp = AP::msp();
@@ -344,8 +352,10 @@ void AP_MSP_Telem_Backend::update_flight_mode_str(char *flight_mode_str, uint8_t
 #if AP_VEHICLE_ENABLED
             float roll_rad, pitch_rad, yaw_rad;
             AP::vehicle()->get_osd_attitude_rad(roll_rad, pitch_rad, yaw_rad);
-#else
+#elif AP_AHRS_ENABLED
             float yaw_rad = ahrs.get_yaw_rad();
+#else
+            float yaw_rad = 0;
 #endif // AP_VEHICLE_ENABLED
 
             const int32_t angle = wrap_360_cd(rad_to_cd(atan2f(v.y, v.x)) - rad_to_cd(yaw_rad));
@@ -983,12 +993,16 @@ MSPCommandResult AP_MSP_Telem_Backend::msp_process_out_attitude(sbuf_t *dst)
 #if AP_VEHICLE_ENABLED
     float roll_rad, pitch_rad, yaw_rad;
     AP::vehicle()->get_osd_attitude_rad(roll_rad, pitch_rad, yaw_rad);
-#else
+#elif AP_AHRS_ENABLED
     AP_AHRS &ahrs = AP::ahrs();
     WITH_SEMAPHORE(ahrs.get_semaphore());
     float roll_rad = ahrs.get_roll_rad();
     float pitch_rad = ahrs.get_pitch_rad();
     float yaw_rad = ahrs.get_yaw_rad();
+#else
+    const float roll_rad = 0;
+    const float pitch_rad = 0;
+    const float yaw_rad = 0;
 #endif // AP_VEHICLE_ENABLED
 
     const struct PACKED {
