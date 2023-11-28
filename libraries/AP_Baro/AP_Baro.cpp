@@ -996,6 +996,7 @@ bool AP_Baro::healthy(uint8_t instance) const {
 }
 #endif
 
+#if AP_AHRS_ENABLED
 /*
   update field elevation value
  */
@@ -1038,6 +1039,7 @@ void AP_Baro::update_field_elevation(void)
     }
 #endif
 }
+#endif  // AP_AHRS_ENABLED
 
 #if AP_BARO_THST_COMP_ENABLED
 // update filtered throttle value once per update cycle
