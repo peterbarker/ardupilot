@@ -292,13 +292,18 @@ const AP_Param::GroupInfo AP_Vehicle::var_info[] = {
     // @Group: RPM
     // @Path: ../AP_RPM/AP_RPM.cpp
     AP_SUBGROUPINFO(rpm_sensor, "RPM", 32, AP_Vehicle, AP_RPM),
-#endif
+#endif  // AP_RPM_ENABLED
 
 #if AP_BEACON_ENABLED
     // @Group: BCN
     // @Path: ../AP_Beacon/AP_Beacon.cpp
     AP_SUBGROUPINFO(beacon, "BCN", 33, AP_Vehicle, AP_Beacon),
 #endif  // AP_BEACON_ENABLED
+
+    // parameters for the objects in PARAM_VEHICLE_OBJECTS:
+
+    // @Group: BARO
+    // @Path: ../AP_Baro/AP_Baro.cpp
 
     AP_GROUPEND
 };
@@ -456,8 +461,21 @@ void AP_Vehicle::setup()
     beacon.init();
 #endif  // AP_BEACON_ENABLED
 
+#if AP_BARO_ENABLED && !APM_BUILD_TYPE(APM_BUILD_Replay)
+    // Replay gets its sensor data from the log
+    barometer.init();
+    barometer.set_log_baro_bit(baro_log_bit());
+#endif  // AP_BARO_ENABLED
+
     // init_ardupilot is where the vehicle does most of its initialisation.
     init_ardupilot();
+
+#if AP_BARO_ENABLED && !APM_BUILD_TYPE(APM_BUILD_Replay)
+    // calibrate call currently split from init call as
+    // ConfigErrorLoop points out that we try to send mission messages
+    // without setting wpnav pointer in mode object in Copter.
+    barometer.calibrate();
+#endif
 
 #if AP_SCRIPTING_LUA_ENABLED
     scripting.init();
@@ -656,6 +674,9 @@ const AP_Scheduler::Task AP_Vehicle::scheduler_tasks[] = {
 #if AP_BEACON_ENABLED
     SCHED_TASK_CLASS(AP_Beacon,    &vehicle.beacon,         update,                  400, 200, 24),
 #endif  // AP_BEACON_ENABLED
+#if AP_BARO_ENABLED
+    SCHED_TASK(update_barometer,         10, 200, 40),
+#endif  // AP_BARO_ENABLED
 #if AP_AIRSPEED_ENABLED
     SCHED_TASK_CLASS(AP_Airspeed,  &vehicle.airspeed,       update,                   10, 100, 41),    // NOTE: the priority number here should be right before Plane's calc_airspeed_errors
 #endif
@@ -1355,6 +1376,15 @@ void AP_Vehicle::fence_init()
     hal.scheduler->register_io_process(FUNCTOR_BIND_MEMBER(&AP_Vehicle::fence_checks_async, void));
 }
 #endif  // AP_FENCE_ENABLED
+
+#if AP_BARO_ENABLED
+// provide a method which the sub-classes can override to do things
+// immediately after the barometer is read:
+void AP_Vehicle::update_barometer()
+{
+    barometer.update();
+}
+#endif  // AP_BARO_ENABLED
 
 AP_Vehicle *AP_Vehicle::_singleton = nullptr;
 
