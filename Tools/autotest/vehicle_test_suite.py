@@ -379,6 +379,24 @@ class TeeBoth(object):
         self.mavproxy_logfile.set_fh(self)
         sys.stdout = self
         sys.stderr = self
+        # while corked, output for stdout is held here instead:
+        self.corked_content = None
+
+    def cork(self):
+        '''hold back output from stdout until uncork(); the file still
+        gets everything as it is written'''
+        self.corked_content = []
+
+    def corked(self):
+        return self.corked_content is not None
+
+    def uncork(self, show):
+        '''stop holding back output, writing what was held back to
+        stdout if show is True and discarding it otherwise'''
+        content = self.corked_content
+        self.corked_content = None
+        if show and content:
+            self.stdout.write("".join(content))
 
     def close(self):
         sys.stdout = self.stdout
@@ -392,8 +410,12 @@ class TeeBoth(object):
         if isinstance(data, bytes):
             data = data.decode('ascii')
         self.file.write(data)
-        if not self.suppress_stdout:
-            self.stdout.write(data)
+        if self.suppress_stdout:
+            return
+        if self.corked_content is not None:
+            self.corked_content.append(data)
+            return
+        self.stdout.write(data)
 
     def flush(self):
         self.file.flush()
@@ -2206,6 +2228,7 @@ class TestSuite(abc.ABC):
                  asan=False,
                  check_parameter_leaks=True,
                  unix_domain_socket=False,
+                 quiet_passing_tests=False,
                  ):
         if breakpoints is None:
             breakpoints = []
@@ -2238,6 +2261,7 @@ class TestSuite(abc.ABC):
             self.speedup = self.default_speedup()
         self.sup_binaries = sup_binaries
         self.reset_after_every_test = reset_after_every_test
+        self.quiet_passing_tests = quiet_passing_tests
         # nothing has run against a SITL we have not started yet:
         self.sitl_is_freshly_started = False
         self.force_32bit = force_32bit
@@ -10492,9 +10516,6 @@ Also, ignores heartbeats not from our target system'''
     def run_one_test_attempt(self, test, interact=False, attempt=1, suppress_stdout=False):
         '''called by run_one_test to actually run the test in a retry loop'''
         name = test.name
-        desc = test.description
-        test_function = test.function
-        test_kwargs = test.kwargs
         if attempt != 1:
             self.progress("RETRYING %s" % name)
             test_output_filename = self.buildlogs_path("%s-%s-retry-%u.txt" %
@@ -10505,10 +10526,28 @@ Also, ignores heartbeats not from our target system'''
 
         tee = TeeBoth(test_output_filename, 'w', self.mavproxy_logfile, suppress_stdout=suppress_stdout)
 
+        try:
+            return self.run_one_test_attempt_teed(test, tee, test_output_filename, interact=interact, attempt=attempt)
+        finally:
+            # an exception escaping the post-test cleanup must not
+            # leave the output held back for the rest of the run:
+            if tee.corked():
+                tee.uncork(show=True)
+
+    def run_one_test_attempt_teed(self, test, tee, test_output_filename, interact=False, attempt=1):
+        '''run test with its output going to tee'''
+        name = test.name
+        desc = test.description
+        test_function = test.function
+        test_kwargs = test.kwargs
+
         start_message_hooks = copy.copy(self.message_hooks)
 
         prettyname = "%s (%s)" % (name, desc)
         self.start_test(prettyname)
+        if self.quiet_passing_tests:
+            # only show the test's output (and the cleanup's) if it fails:
+            tee.cork()
         self.set_current_test_name(name)
         old_contexts_length = len(self.contexts)
         self.context_push()
@@ -10729,6 +10768,9 @@ Also, ignores heartbeats not from our target system'''
             if self.logs_dir is not None:
                 # stash the binary logs and corefiles away for later analysis
                 self.check_logs(name, bin_logs=pre_reboot_bin_logs)
+
+        if tee.corked():
+            tee.uncork(show=not passed)
 
         if passed:
             self.progress('PASSED: "%s"' % prettyname)

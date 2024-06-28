@@ -571,6 +571,7 @@ def run_step(step):
         "generate_junit": opts.junit,
         "enable_fgview": opts.enable_fgview,
         "unix_domain_socket": opts.unix_domain_socket,
+        "quiet_passing_tests": opts.quiet_passing_tests,
     }
     if opts.speedup is not None:
         fly_opts["speedup"] = opts.speedup
@@ -1122,6 +1123,11 @@ if __name__ == "__main__":
                                 action='store_true',
                                 default=False,
                                 help='reset everything after every test run')
+    group_completion.add_option("--quiet-passing-tests",
+                                action='store_true',
+                                default=False,
+                                help='show the output of a test only if it fails; '
+                                'the per-test .txt file in buildlogs still gets all of it')
     parser.add_option_group(group_completion)
 
     opts, args = parser.parse_args()
