@@ -24,7 +24,7 @@
 class AP_Baro_HALDev : public AP_Baro_Backend {
 public:
 
-    AP_Baro_HALDev(AP_HAL::Device &__dev);
+    AP_Baro_HALDev(AP_HAL::Device &_dev);
 
     // calls init() on sensor and registers it with the frontend; deletes
     // it and returns nullptr if init() fails
@@ -47,9 +47,7 @@ protected:
     // periodic callback can run before then, so must not use this.
     uint8_t instance;
 
-    // the same device under both of the names the drivers use for it
-    AP_HAL::Device *dev;
-    AP_HAL::Device *_dev;
+    AP_HAL::Device &dev;
 };
 
 #endif  // AP_BARO_HALDEV_ENABLED
