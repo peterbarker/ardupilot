@@ -22,8 +22,8 @@ bool AP_Baro_AUAV::init()
 {
     {
         // Take semaphore for i2c functions
-        WITH_SEMAPHORE(dev->get_semaphore());
-        dev->set_retries(10);
+        WITH_SEMAPHORE(dev.get_semaphore());
+        dev.set_retries(10);
 
         // Request a measurement
         if (!sensor.measure()) {
@@ -38,7 +38,7 @@ bool AP_Baro_AUAV::init()
         }
     }
 
-    dev->register_periodic_callback(50000,
+    dev.register_periodic_callback(50000,
                                      FUNCTOR_BIND_MEMBER(&AP_Baro_AUAV::timer, void));
 
     return true;

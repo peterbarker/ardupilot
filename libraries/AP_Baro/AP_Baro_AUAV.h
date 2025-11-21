@@ -41,7 +41,9 @@ protected:
 
     void timer();
 
-    AUAV_Pressure_sensor sensor { dev, AUAV_Pressure_sensor::Type::Absolute };
+    // AUAV_Pressure_sensor holds a reference to a device pointer
+    AP_HAL::Device *sensor_dev { &dev };
+    AUAV_Pressure_sensor sensor { sensor_dev, AUAV_Pressure_sensor::Type::Absolute };
 
     uint32_t count;
     float pressure_sum;

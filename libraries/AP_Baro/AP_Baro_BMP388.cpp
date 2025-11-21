@@ -60,13 +60,13 @@ extern const AP_HAL::HAL &hal;
 
 bool AP_Baro_BMP388::init()
 {
-    WITH_SEMAPHORE(dev->get_semaphore());
+    WITH_SEMAPHORE(dev.get_semaphore());
 
-    dev->set_speed(AP_HAL::Device::SPEED_HIGH);
+    dev.set_speed(AP_HAL::Device::SPEED_HIGH);
 
     // setup to allow reads on SPI
-    if (dev->bus_type() == AP_HAL::Device::BUS_TYPE_SPI) {
-        dev->set_read_flag(0x80);
+    if (dev.bus_type() == AP_HAL::Device::BUS_TYPE_SPI) {
+        dev.set_read_flag(0x80);
     }
     uint8_t whoami;
     if (!read_registers(BMP388_REG_ID, &whoami, 1)) {
@@ -85,13 +85,13 @@ bool AP_Baro_BMP388::init()
     }
 
     // BMP390 needs a soft reset to start converting 
-    if (!dev->write_register(BMP388_REG_CMD, BMP388_SOFT_RESET)) {
+    if (!dev.write_register(BMP388_REG_CMD, BMP388_SOFT_RESET)) {
         return false;
     }
     hal.scheduler->delay(10);
 
     // normal mode, temp and pressure
-    dev->write_register(BMP388_REG_PWR_CTRL, 0x33, true);
+    dev.write_register(BMP388_REG_PWR_CTRL, 0x33, true);
 
     // read the calibration data
     read_registers(BMP388_REG_CAL_P, (uint8_t *)&calib_p, sizeof(calib_p));
@@ -99,13 +99,13 @@ bool AP_Baro_BMP388::init()
 
     scale_calibration_data();
 
-    dev->setup_checked_registers(4);
+    dev.setup_checked_registers(4);
 
     // normal mode, temp and pressure
-    dev->write_register(BMP388_REG_PWR_CTRL, 0x33, true);
+    dev.write_register(BMP388_REG_PWR_CTRL, 0x33, true);
 
     // request 50Hz update
-    dev->register_periodic_callback(20 * AP_USEC_PER_MSEC, FUNCTOR_BIND_MEMBER(&AP_Baro_BMP388::timer, void));
+    dev.register_periodic_callback(20 * AP_USEC_PER_MSEC, FUNCTOR_BIND_MEMBER(&AP_Baro_BMP388::timer, void));
 
     return true;
 }
@@ -134,7 +134,7 @@ void AP_Baro_BMP388::timer(void)
         update_temperature(temperature_data);
     }
 
-    dev->check_next_register();
+    dev.check_next_register();
 }
 
 // transfer data to the frontend
@@ -223,15 +223,15 @@ void AP_Baro_BMP388::update_pressure(uint32_t data)
 bool AP_Baro_BMP388::read_registers(uint8_t reg, uint8_t *data, uint8_t len)
 {
     // when on I2C we just read normally
-    if (dev->bus_type() != AP_HAL::Device::BUS_TYPE_SPI) {
-        return dev->read_registers(reg, data, len);
+    if (dev.bus_type() != AP_HAL::Device::BUS_TYPE_SPI) {
+        return dev.read_registers(reg, data, len);
     }
     // for SPI we need to discard the first returned byte. See
     // datasheet for explanation
     uint8_t b[len+2];
     b[0] = reg | 0x80;
     memset(&b[1], 0, len+1);
-    if (!dev->transfer_fullduplex(b, len+2)) {
+    if (!dev.transfer_fullduplex(b, len+2)) {
         return false;
     }
     memcpy(data, &b[2], len);

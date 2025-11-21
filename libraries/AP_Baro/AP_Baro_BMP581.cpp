@@ -60,22 +60,22 @@ extern const AP_HAL::HAL &hal;
 
 bool AP_Baro_BMP581::init()
 {
-    WITH_SEMAPHORE(_dev->get_semaphore());
+    WITH_SEMAPHORE(dev.get_semaphore());
 
-    _dev->set_speed(AP_HAL::Device::SPEED_HIGH);
+    dev.set_speed(AP_HAL::Device::SPEED_HIGH);
 
     uint8_t whoami;
 
     // setup to allow reads on SPI
-    if (_dev->bus_type() == AP_HAL::Device::BUS_TYPE_SPI) {
-        _dev->set_read_flag(0x80);
+    if (dev.bus_type() == AP_HAL::Device::BUS_TYPE_SPI) {
+        dev.set_read_flag(0x80);
 
-        if (!_dev->read_registers(BMP581_REG_CHIP_ID, &whoami, 1)) {
+        if (!dev.read_registers(BMP581_REG_CHIP_ID, &whoami, 1)) {
             return false;
         }
     }
 
-    if (!_dev->read_registers(BMP581_REG_CHIP_ID, &whoami, 1)) {
+    if (!dev.read_registers(BMP581_REG_CHIP_ID, &whoami, 1)) {
         return false;
     }
 
@@ -87,7 +87,7 @@ bool AP_Baro_BMP581::init()
     }
 
     uint8_t status;
-    if (!_dev->read_registers(BMP581_REG_STATUS, &status, 1)) {
+    if (!dev.read_registers(BMP581_REG_STATUS, &status, 1)) {
         return false;
     }
 
@@ -96,7 +96,7 @@ bool AP_Baro_BMP581::init()
     }
 
     uint8_t int_status;
-    if (!_dev->read_registers(BMP581_REG_INT_STATUS, &int_status, 1)) {
+    if (!dev.read_registers(BMP581_REG_INT_STATUS, &int_status, 1)) {
         return false;
     }
 
@@ -104,19 +104,19 @@ bool AP_Baro_BMP581::init()
         return false;
     }
 
-    _dev->setup_checked_registers(4);
+    dev.setup_checked_registers(4);
 
     // Standby mode
-    _dev->write_register(BMP581_REG_ODR_CONFIG, 0, true);
+    dev.write_register(BMP581_REG_ODR_CONFIG, 0, true);
 
     // Press EN | osr_p 64X | osr_t 4X
-    _dev->write_register(BMP581_REG_OSR_CONFIG, 0b01110010, true);
+    dev.write_register(BMP581_REG_OSR_CONFIG, 0b01110010, true);
 
     // ORD 50Hz | Normal Mode
-    _dev->write_register(BMP581_REG_ODR_CONFIG, 0b0111101, true);
+    dev.write_register(BMP581_REG_ODR_CONFIG, 0b0111101, true);
 
     // request 50Hz update
-    _dev->register_periodic_callback(20 * AP_USEC_PER_MSEC, FUNCTOR_BIND_MEMBER(&AP_Baro_BMP581::timer, void));
+    dev.register_periodic_callback(20 * AP_USEC_PER_MSEC, FUNCTOR_BIND_MEMBER(&AP_Baro_BMP581::timer, void));
 
     return true;
 }
@@ -129,16 +129,16 @@ void AP_Baro_BMP581::timer(void)
 
     // read twice, make sure results are consistent; corruption has
     // been seen from data on this sensor
-    if (!_dev->read_registers(BMP581_REG_TEMP_DATA_XLSB, buf, sizeof(buf))) {
+    if (!dev.read_registers(BMP581_REG_TEMP_DATA_XLSB, buf, sizeof(buf))) {
         return;
     }
-    if (!_dev->read_registers(BMP581_REG_TEMP_DATA_XLSB, buf2, sizeof(buf2))) {
+    if (!dev.read_registers(BMP581_REG_TEMP_DATA_XLSB, buf2, sizeof(buf2))) {
         return;
     }
     if (memcmp(buf, buf2, ARRAY_SIZE(buf)) != 0) {
         // we didn't get the same data twice.  Reject.  See if we can
         // git a third measurement to match the second:
-        if (!_dev->read_registers(BMP581_REG_TEMP_DATA_XLSB, buf, sizeof(buf))) {
+        if (!dev.read_registers(BMP581_REG_TEMP_DATA_XLSB, buf, sizeof(buf))) {
             return;
         }
         if (memcmp(buf, buf2, ARRAY_SIZE(buf)) != 0) {
@@ -159,7 +159,7 @@ void AP_Baro_BMP581::timer(void)
         pressure_count++;
     }
 
-    _dev->check_next_register();
+    dev.check_next_register();
 }
 
 // transfer data to the frontend
