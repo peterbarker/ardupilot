@@ -130,9 +130,12 @@ bool Tracker::set_home(const Location &temp, bool lock)
         return false;
     }
 
-    current_loc = temp;
-
     return true;
+}
+
+void Tracker::home_was_set(const Location &temp)
+{
+    current_loc = temp;
 }
 
 void Tracker::arm_servos()
