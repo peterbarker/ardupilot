@@ -1743,6 +1743,7 @@ bool AP_AHRS::_get_origin(Location &ret) const
     return false;
 }
 
+#if AP_HOME_ENABLED
 bool AP_AHRS::set_home(const Location &loc, bool lock)
 {
     WITH_SEMAPHORE(_rsem);
@@ -1770,6 +1771,7 @@ bool AP_AHRS::set_home(const Location &loc, bool lock)
 
     _home = tmp;
     _home_is_set = true;
+    _home_last_set_time_ms = AP_HAL::millis();
 
     // lock home position
     if (lock) {
@@ -1806,10 +1808,12 @@ void AP_AHRS::load_watchdog_home()
         _home.lng = pd.home_lon;
         _home.set_alt_cm(pd.home_alt_cm, Location::AltFrame::ABSOLUTE);
         _home_is_set = true;
+        _home_last_set_time_ms = AP_HAL::millis();
         _home_locked = true;
         GCS_SEND_TEXT(MAV_SEVERITY_INFO, "Restored watchdog home");
     }
 }
+#endif  // AP_HOME_ENABLED
 
 // Set to true if the terrain underneath is stable enough to be used as a height reference
 // this is not related to terrain following
