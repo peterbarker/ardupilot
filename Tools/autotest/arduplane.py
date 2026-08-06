@@ -16779,7 +16779,7 @@ return update, 200
             self.EXTENDED_SYS_STATE,
             self.PID_TUNING_axes,
             self.CustomController,
-        ])
+        ] + self.AHRSTrimTests())
         return ret
 
     def UTMGlobalPositionWaypoint(self):
@@ -17040,7 +17040,6 @@ return update, 200
             self.AirspeedDrivers,
             self.IMUTempCal,
             self.AutoLandMode,
-            self.AHRSTrim,
             self.TakeoffAuto1,
             self.TakeoffTakeoff4,
             self.TakeoffTakeoff5,
