@@ -10466,7 +10466,9 @@ Also, ignores heartbeats not from our target system'''
         path = None
         try:
             path = self.current_onboard_log_filepath()
-        except IndexError:
+        except (FileNotFoundError, ValueError):
+            # no log yet, or we can't understand LASTLOG.TXT; either way
+            # don't mask the exception we are in the middle of reporting
             pass
         self.progress("Most recent logfile: %s" % (path, ), send_statustext=send_statustext)
 
@@ -14370,11 +14372,51 @@ switch value'''
         return sorted(logs.keys())[-1]
 
     def current_onboard_log_filepath(self):
-        '''return filepath to currently open dataflash log.  We assume that's
-        the latest log...'''
-        logs = self.log_list()
-        latest = logs[-1]
-        return latest
+        '''return filepath to currently open dataflash log.'''
+        logs_dirpath = pathlib.Path("logs")
+        lastlog_filepath = logs_dirpath / "LASTLOG.TXT"
+
+        # the vehicle rewrites this file in place, truncating it before
+        # it writes, so a read can land on an empty or half-written one:
+        #     Unable to parse logs/LASTLOG.TXT ('')
+        # The firmware takes a semaphore across its own read and write,
+        # but that does not help a reader outside the process.  Retry
+        # briefly rather than fail the test on a window a few
+        # microseconds wide.
+        tstart = time.monotonic()
+        while True:
+            with lastlog_filepath.open(newline="") as f:
+                content = f.read()
+
+            m = re.match(r"([0-9]+)(D?)\r\n\Z", content)
+            if m is not None:
+                break
+            if time.monotonic() - tstart > 5:
+                raise ValueError("Unable to parse %s (%r)" %
+                                 (lastlog_filepath, content))
+            time.sleep(0.05)
+
+        (num, discard_marker) = m.groups()
+        if discard_marker:
+            self.progress("Vehicle has marked log %s for discard" % num)
+
+        path = logs_dirpath / ("%08u.BIN" % int(num))
+
+        # the vehicle writes LASTLOG.TXT before it creates the log it
+        # names, so a reader in between is handed a path to a file which
+        # does not exist yet:
+        #     [Errno 2] No such file or directory: 'logs/00000046.BIN'
+        # Wait for it, as we waited for LASTLOG.TXT itself.  A log the
+        # vehicle has not opened at all never appears, so this is
+        # bounded and still reports the missing file.
+        file_tstart = time.monotonic()
+        while not path.exists():
+            if time.monotonic() - file_tstart > 5:
+                self.progress("%s named by LASTLOG.TXT but never appeared" % path)
+                break
+            time.sleep(0.05)
+
+        return str(path)
 
     def dfreader_for_path(self, path):
         '''return a DFReader for path.  The reader holds an open filehandle
