@@ -20817,7 +20817,6 @@ SERIAL5_BAUD 128
             self.ParametersMIS_TOTAL,
             self.ParametersDownload,
             self.LoggerDocumentation,
-            self.Logging,
             self.GetCapabilities,
             self.InitialMode,
         ]
