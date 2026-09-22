@@ -429,7 +429,9 @@ bool AP_Networking::Port::send_receive(void)
             available = MIN(300U, available);
 #if AP_MAVLINK_PACKETISE_ENABLED
             if (packetise) {
-                available = mavlink_packetise(*writebuffer, available);
+                // several whole MAVLink packets per datagram; one packet
+                // per datagram costs a packet per message on the link
+                available = mavlink_packetise(*writebuffer, available, true);
             }
 #endif
             if (available == 0) {
