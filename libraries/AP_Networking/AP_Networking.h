@@ -86,6 +86,10 @@ public:
     // MTU of the route to dest (host byte order), or 0 if not known
     uint16_t route_mtu(uint32_t dest) const;
 
+    // bytes/second the route to dest (host byte order) can carry, or 0
+    // if not known
+    uint32_t route_bw(uint32_t dest) const;
+
     // returns the 32bit value of the user-parameter static IP address
     uint32_t get_ip_param() const
     {
@@ -299,9 +303,13 @@ private:
 
         enum flow_control get_flow_control(void) override;
 
-        uint32_t bw_in_bytes_per_second() const override {
-            return 1000000UL;
-        }
+        uint32_t bw_in_bytes_per_second() const override;
+
+        // rate of the link this port's traffic leaves on, looked up
+        // about once a second as a PPP link may come and go
+        mutable uint32_t link_bw{};
+        mutable uint32_t link_bw_ms{};
+
 
         ByteBuffer *readbuffer;
         ByteBuffer *writebuffer;

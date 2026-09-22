@@ -396,6 +396,23 @@ uint32_t AP_Networking::Port::send_limit(void)
     return udp_send_limit;
 }
 
+/*
+  bytes/second this port can carry. A port routed over PPP is limited by
+  the uart behind it, which matters to the senders that pace themselves
+  against the link rate: FTP bursts and parameter streaming. Where the
+  route is not known the port is assumed not to be the bottleneck.
+ */
+uint32_t AP_Networking::Port::bw_in_bytes_per_second(void) const
+{
+    const uint32_t now_ms = AP_HAL::millis();
+    if (link_bw_ms == 0 || now_ms - link_bw_ms > 1000) {
+        link_bw_ms = now_ms;
+        const uint32_t dest = (type == NetworkPortType::UDP_SERVER) ? last_udp_connect_address : ip.get_uint32();
+        link_bw = (dest != 0) ? AP::network().route_bw(dest) : 0;
+    }
+    return link_bw != 0 ? link_bw : 1000000UL;
+}
+
 bool AP_Networking::Port::send_receive(void)
 {
 

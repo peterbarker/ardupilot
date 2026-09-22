@@ -346,6 +346,41 @@ uint16_t AP_Networking::route_mtu(uint32_t dest) const
 #endif
 }
 
+/*
+  bandwidth in bytes/second of the interface that a packet to dest (host
+  byte order) would leave on, or 0 if that is not known. A PPP link is
+  the case that matters: it is usually far slower than the senders
+  assume, and it is the one interface that knows its own rate.
+ */
+uint32_t AP_Networking::route_bw(uint32_t dest) const
+{
+#if AP_NETWORKING_BACKEND_CHIBIOS || AP_NETWORKING_BACKEND_PPP
+    ip4_addr_t addr;
+    addr.addr = htonl(dest);
+    LOCK_TCPIP_CORE();
+    const struct netif *iface = ip4_route(&addr);
+    UNLOCK_TCPIP_CORE();
+    if (iface == nullptr) {
+        return 0;
+    }
+    if (backend != nullptr) {
+        const uint32_t bw = backend->link_bw(iface);
+        if (bw != 0) {
+            return bw;
+        }
+    }
+#if AP_NETWORKING_PPP_GATEWAY_ENABLED
+    if (backend_PPP != nullptr) {
+        return backend_PPP->link_bw(iface);
+    }
+#endif
+    return 0;
+#else
+    (void)dest;
+    return 0;
+#endif
+}
+
 uint32_t AP_Networking::get_ip_active() const
 {
     return backend?backend->activeSettings.ip:0;

@@ -32,6 +32,10 @@ public:
     // hook for custom routes
     virtual struct netif *routing_hook(uint32_t dest) { return nullptr; }
 
+    // bytes/second the interface nif can carry, or 0 if this backend
+    // does not know the rate of its link
+    virtual uint32_t link_bw(const struct netif *nif) const { return 0; }
+
 #if AP_NETWORKING_CAPTURE_ENABLED
     /*
       write a header for the start of a new capture packet
