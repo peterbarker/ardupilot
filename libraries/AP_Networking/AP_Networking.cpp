@@ -21,6 +21,12 @@ extern const AP_HAL::HAL& hal;
 #include <lwipopts.h>
 #include <errno.h>
 
+#if AP_NETWORKING_BACKEND_CHIBIOS || AP_NETWORKING_BACKEND_PPP
+#include <lwip/ip4.h>
+#include <lwip/netif.h>
+#include <lwip/tcpip.h>
+#endif
+
 
 #include <AP_HAL/utility/Socket.h>
 
@@ -318,6 +324,28 @@ bool AP_Networking::convert_str_to_macaddr(const char *mac_str, uint8_t addr[6])
 }
 
 // returns the 32bit value of the active IP address that is currently in use
+/*
+  MTU of the interface that a packet to dest (host byte order) would
+  leave on, or 0 if that is not known. Only known where sockets use
+  lwIP, which is where the route and its MTU can be looked up; with host
+  sockets the host routes.
+ */
+uint16_t AP_Networking::route_mtu(uint32_t dest) const
+{
+#if AP_NETWORKING_BACKEND_CHIBIOS || AP_NETWORKING_BACKEND_PPP
+    ip4_addr_t addr;
+    addr.addr = htonl(dest);
+    LOCK_TCPIP_CORE();
+    const struct netif *iface = ip4_route(&addr);
+    const uint16_t mtu = (iface != nullptr) ? iface->mtu : 0;
+    UNLOCK_TCPIP_CORE();
+    return mtu;
+#else
+    (void)dest;
+    return 0;
+#endif
+}
+
 uint32_t AP_Networking::get_ip_active() const
 {
     return backend?backend->activeSettings.ip:0;

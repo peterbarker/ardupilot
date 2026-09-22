@@ -35,6 +35,22 @@ extern const AP_HAL::HAL& hal;
 // how long to wait for TCP send space before trying again
 #define AP_NETWORKING_TCP_SEND_WAIT_MS 5
 
+// largest chunk sent or received at once using the thread stack. This is
+// also the floor for UDP datagrams: it holds the largest MAVLink packet,
+// which packetised output must never split.
+#define AP_NETWORKING_PORT_STACK_BUF 300U
+
+/*
+  UDP ports use a heap buffer of one datagram instead, so a datagram can
+  fill the path MTU: fewer datagrams per message matters on links where
+  the cost is per packet. This is the largest datagram we send; 1472 is
+  a full ethernet payload (1500 less 20 bytes of IPv4 header and 8 of
+  UDP).
+ */
+#ifndef AP_NETWORKING_PORT_UDP_MAX
+#define AP_NETWORKING_PORT_UDP_MAX 1472U
+#endif
+
 const AP_Param::GroupInfo AP_Networking::Port::var_info[] = {
     // @Param: TYPE
     // @DisplayName: Port type
@@ -132,6 +148,9 @@ void AP_Networking::Port::udp_client_init(void)
     packetise = (state.protocol == AP_SerialManager::SerialProtocol_MAVLink ||
                  state.protocol == AP_SerialManager::SerialProtocol_MAVLink2);
 
+    // datagrams up to the path MTU; without this buffer we send from the stack
+    udp_buf = NEW_NOTHROW uint8_t[AP_NETWORKING_PORT_UDP_MAX];
+
     thread_create(FUNCTOR_BIND_MEMBER(&AP_Networking::Port::udp_client_loop, void));
 }
 
@@ -149,6 +168,9 @@ void AP_Networking::Port::udp_server_init(void)
     // setup for packet boundaries if this is mavlink
     packetise = (state.protocol == AP_SerialManager::SerialProtocol_MAVLink ||
                  state.protocol == AP_SerialManager::SerialProtocol_MAVLink2);
+
+    // datagrams up to the path MTU; without this buffer we send from the stack
+    udp_buf = NEW_NOTHROW uint8_t[AP_NETWORKING_PORT_UDP_MAX];
 
     thread_create(FUNCTOR_BIND_MEMBER(&AP_Networking::Port::udp_server_loop, void));
 }
@@ -349,6 +371,29 @@ void AP_Networking::Port::tcp_client_loop(void)
 /*
   run one send/receive loop
  */
+/*
+  most bytes to send at once. For UDP, a datagram filling the path MTU,
+  looked up about once a second as a PPP link may renegotiate it.
+ */
+uint32_t AP_Networking::Port::send_limit(void)
+{
+    if (udp_buf == nullptr) {
+        return AP_NETWORKING_PORT_STACK_BUF;
+    }
+    const uint32_t now_ms = AP_HAL::millis();
+    if (udp_send_limit == 0 || now_ms - udp_send_limit_ms > 1000) {
+        udp_send_limit_ms = now_ms;
+        const uint32_t dest = (type == NetworkPortType::UDP_SERVER) ? last_udp_connect_address : ip.get_uint32();
+        const uint16_t mtu = (dest != 0) ? AP::network().route_mtu(dest) : 0;
+        // 20 bytes of IPv4 header and 8 of UDP
+        uint32_t limit = (mtu > 28) ? MIN(uint32_t(mtu) - 28U, AP_NETWORKING_PORT_UDP_MAX) : 0;
+        // never below the stack size: it must hold the largest MAVLink
+        // packet, and a tiny MTU is better fragmented than stalled
+        udp_send_limit = MAX(limit, AP_NETWORKING_PORT_STACK_BUF);
+    }
+    return udp_send_limit;
+}
+
 bool AP_Networking::Port::send_receive(void)
 {
 
@@ -423,10 +468,11 @@ bool AP_Networking::Port::send_receive(void)
         // handle outgoing packets
         uint32_t available;
 
+        const uint32_t max_send = send_limit();
         {
             WITH_SEMAPHORE(sem);
             available = writebuffer->available();
-            available = MIN(300U, available);
+            available = MIN(max_send, available);
 #if AP_MAVLINK_PACKETISE_ENABLED
             if (packetise) {
                 // several whole MAVLink packets per datagram; one packet
@@ -438,7 +484,9 @@ bool AP_Networking::Port::send_receive(void)
                 return active;
             }
         }
-        uint8_t buf[available];
+        // UDP sends from its heap buffer, anything else from the stack as before
+        uint8_t stack_buf[udp_buf != nullptr ? 1 : available];
+        uint8_t *buf = (udp_buf != nullptr) ? udp_buf : stack_buf;
         uint32_t n;
         {
             WITH_SEMAPHORE(sem);

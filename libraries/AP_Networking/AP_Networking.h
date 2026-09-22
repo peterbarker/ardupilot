@@ -83,6 +83,9 @@ public:
     // returns the 32bit value of the active IP address that is currently in use
     uint32_t get_ip_active() const;
 
+    // MTU of the route to dest (host byte order), or 0 if not known
+    uint16_t route_mtu(uint32_t dest) const;
+
     // returns the 32bit value of the user-parameter static IP address
     uint32_t get_ip_param() const
     {
@@ -272,6 +275,7 @@ private:
         void tcp_server_loop(void);
 
         bool send_receive(void);
+        uint32_t send_limit(void);
 
     private:
         bool init_buffers(const uint32_t size_rx, const uint32_t size_tx);
@@ -305,6 +309,9 @@ private:
         uint32_t last_size_tx;
         uint32_t last_size_rx;
         bool packetise;
+        uint8_t *udp_buf;       // UDP only; see AP_NETWORKING_PORT_UDP_MAX
+        uint32_t udp_send_limit;    // current datagram size limit, from the path MTU
+        uint32_t udp_send_limit_ms;
         bool connected;
         bool is_udp_client_unicast;  // only meaningful when type == UDP_CLIENT, set in udp_client_loop()
         uint32_t last_udp_connect_address;
