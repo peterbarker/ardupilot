@@ -148,7 +148,8 @@ void AP_Networking::Port::udp_client_init(void)
     packetise = (state.protocol == AP_SerialManager::SerialProtocol_MAVLink ||
                  state.protocol == AP_SerialManager::SerialProtocol_MAVLink2);
 
-    // datagrams up to the path MTU; without this buffer we send from the stack
+    // one datagram, sent or received whole; without it we fall back to
+    // the stack as before
     udp_buf = NEW_NOTHROW uint8_t[AP_NETWORKING_PORT_UDP_MAX];
 
     thread_create(FUNCTOR_BIND_MEMBER(&AP_Networking::Port::udp_client_loop, void));
@@ -169,7 +170,8 @@ void AP_Networking::Port::udp_server_init(void)
     packetise = (state.protocol == AP_SerialManager::SerialProtocol_MAVLink ||
                  state.protocol == AP_SerialManager::SerialProtocol_MAVLink2);
 
-    // datagrams up to the path MTU; without this buffer we send from the stack
+    // one datagram, sent or received whole; without it we fall back to
+    // the stack as before
     udp_buf = NEW_NOTHROW uint8_t[AP_NETWORKING_PORT_UDP_MAX];
 
     thread_create(FUNCTOR_BIND_MEMBER(&AP_Networking::Port::udp_server_loop, void));
@@ -406,10 +408,27 @@ bool AP_Networking::Port::send_receive(void)
         WITH_SEMAPHORE(sem);
         space = readbuffer->space();
     }
-    if (space > 0) {
-        const uint32_t n = MIN(300U, space);
-        uint8_t buf[n];
-        const auto ret = sock->recv(buf, n, 0);
+    /*
+      recv() on a UDP socket returns one datagram and discards whatever
+      part of it does not fit in the buffer given, so reading UDP into
+      300 bytes, or into however much room the read buffer had left,
+      silently lost the end of larger datagrams: a GCS may pack several
+      MAVLink packets into one. UDP therefore reads a whole datagram into
+      udp_buf, and only once the read buffer can take one; until then the
+      datagram waits, queued in the socket. Datagrams larger than
+      AP_NETWORKING_PORT_UDP_MAX are still cut short. Other ports read a
+      stream and use the stack as before.
+     */
+    uint32_t rx_len;
+    if (udp_buf != nullptr) {
+        rx_len = (space >= AP_NETWORKING_PORT_UDP_MAX) ? AP_NETWORKING_PORT_UDP_MAX : 0;
+    } else {
+        rx_len = MIN(AP_NETWORKING_PORT_STACK_BUF, space);
+    }
+    if (rx_len > 0) {
+        uint8_t stack_buf[udp_buf != nullptr ? 1 : rx_len];
+        uint8_t *buf = (udp_buf != nullptr) ? udp_buf : stack_buf;
+        const auto ret = sock->recv(buf, rx_len, 0);
         if (close_on_recv_error && ret == 0) {
             tcp_disconnect("closed connection");
             return false;

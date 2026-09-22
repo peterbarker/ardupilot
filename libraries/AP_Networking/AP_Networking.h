@@ -309,7 +309,7 @@ private:
         uint32_t last_size_tx;
         uint32_t last_size_rx;
         bool packetise;
-        uint8_t *udp_buf;       // UDP only; see AP_NETWORKING_PORT_UDP_MAX
+        uint8_t *udp_buf;       // UDP only: one whole datagram, see AP_NETWORKING_PORT_UDP_MAX
         uint32_t udp_send_limit;    // current datagram size limit, from the path MTU
         uint32_t udp_send_limit_ms;
         bool connected;
