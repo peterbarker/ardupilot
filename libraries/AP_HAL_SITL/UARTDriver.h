@@ -106,6 +106,8 @@ private:
     const uint16_t mcast_port_default = 14550;
 
     const char *_uart_path;
+    uint16_t _uart_rxSpace{0};
+    uint16_t _uart_txSpace{0};
     uint32_t _uart_baudrate;
     enum flow_control _flow_control = FLOW_CONTROL_DISABLE;
     uint32_t _auto_flow_start_ms;   // time AUTO mode first had pending data to write

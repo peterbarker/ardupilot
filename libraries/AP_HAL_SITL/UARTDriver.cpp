@@ -75,6 +75,10 @@ void UARTDriver::_begin(uint32_t baud, uint16_t rxSpace, uint16_t txSpace)
         AP_HAL::panic("port number out of range; you may need to extend _sitlState->_serial_path");
     }
 
+    // remembered so a real UART can honour them; see _uart_start_connection()
+    _uart_rxSpace = rxSpace;
+    _uart_txSpace = txSpace;
+
     const char *path = _sitlState->_serial_path[_portNumber];
 
     if (baud != 0) {
@@ -815,9 +819,14 @@ void UARTDriver::_uart_start_connection(void)
             }
             return;
         }
-        // use much smaller buffer sizes on real UARTs
-        _writebuffer.set_size(1024);
-        _readbuffer.set_size(512);
+        /*
+          use much smaller buffer sizes on real UARTs, but never smaller
+          than the caller asked for. PPP asks for 8192 bytes of transmit
+          buffer because it will not start a frame it cannot finish, and
+          silently handing it 1024 meant it could never start one at all.
+         */
+        _writebuffer.set_size(MAX(1024U, uint32_t(_uart_txSpace)));
+        _readbuffer.set_size(MAX(512U, uint32_t(_uart_rxSpace)));
         ::printf("Opened %s\n", _uart_path);
     }
 
