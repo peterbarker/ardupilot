@@ -32,6 +32,7 @@
 #include "SIM_Tether.h"
 #include "SIM_GPS.h"
 #include "SIM_DroneCANDevice.h"
+#include "SIM_DroneCAN_ProximityRadar.h"
 #include "SIM_ADSB_Sagetech_MXS.h"
 #include "SIM_Volz.h"
 #include "SIM_AIS.h"
@@ -623,6 +624,9 @@ public:
 #if AP_TEST_DRONECAN_DRIVERS
     DroneCANDevice dronecan_sim;
 #endif
+#if AP_SIM_DRONECAN_PROXIMITY_RADAR_ENABLED
+    DroneCANProximityRadar proximity_radar;
+#endif
 
     // ESC telemetry
     AP_Int8 esc_telem;
@@ -644,6 +648,16 @@ public:
     float get_rangefinder(uint8_t instance);
 
     float measure_distance_at_angle_bf(const Location &location, Rotation orientation, float angle, float elevation_angle=0) const;
+
+    // simulated posts, seen by the simulated proximity sensors.  The
+    // posts are vertical cylinders of infinite height
+    static constexpr float post_radius_m = 1.0f;
+    static constexpr uint8_t post_grid_size = 20;
+    static constexpr float post_spacing_m = 10.0f;
+    static constexpr uint16_t num_posts = post_grid_size * post_grid_size;
+    Location get_post_location(uint16_t index) const;
+    void write_post_locations_file() const;
+    AP_Int8 post_location_mode;
 
     // get the apparent wind speed and direction as set by external physics backend
     float get_apparent_wind_dir() const{return state.wind_vane_apparent.direction;}

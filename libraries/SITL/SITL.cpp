@@ -689,6 +689,19 @@ const AP_Param::GroupInfo SIM::var_info3[] = {
     // @Path: ./SITL.cpp
     AP_SUBGROUPINFO(proximity_sensor_parameters, "PS_", 62, SIM, SIM::ProximitySensorParm),
 
+#if AP_SIM_DRONECAN_PROXIMITY_RADAR_ENABLED
+    // @Group: RDR_
+    // @Path: ./SIM_DroneCAN_ProximityRadar.cpp
+    AP_SUBGROUPINFO(proximity_radar, "RDR_", 58, SIM, DroneCANProximityRadar),
+#endif
+
+    // @Param: POST_LOC
+    // @DisplayName: Simulated post location
+    // @Description: Location of the grid of posts seen by simulated proximity sensors
+    // @Values: 0:Fixed location,1:Around simulation home
+    // @User: Advanced
+    AP_GROUPINFO("POST_LOC", 59, SIM, post_location_mode, 0),
+
 #ifdef SFML_JOYSTICK
     AP_SUBGROUPEXTENSION("",      63, SIM,  var_sfml_joystick),
 #endif // SFML_JOYSTICK
@@ -1679,6 +1692,54 @@ const Location post_origin {
     Location::AltFrame::ABSOLUTE
 };
 
+/*
+  the simulated posts are a 20x20 grid, 10m apart.  By default the
+  grid is at a fixed location; SIM_POST_LOC can move it to be around
+  the simulation's home, with home in the middle of a grid square
+ */
+Location SIM::get_post_location(uint16_t index) const
+{
+    const int8_t half = post_grid_size / 2;
+    const int8_t x = int8_t(index / post_grid_size) - half;
+    const int8_t y = int8_t(index % post_grid_size) - half;
+    Location loc = post_origin;
+    if (post_location_mode == 1 && (state.home.lat != 0 || state.home.lng != 0)) {
+        loc = state.home;
+        loc.offset(2, 3);
+    }
+    loc.offset(x*post_spacing_m + 3, y*post_spacing_m + 2);
+    return loc;
+}
+
+// write the post locations as a MAVProxy script, so they can be
+// shown on the map with "script /tmp/post-locations.scr"
+void SIM::write_post_locations_file() const
+{
+#if CONFIG_HAL_BOARD == HAL_BOARD_SITL
+    static bool written;
+    static int8_t written_mode;
+    if (written && written_mode == post_location_mode) {
+        return;
+    }
+    if (post_location_mode == 1 && state.home.lat == 0 && state.home.lng == 0) {
+        // home not known yet
+        return;
+    }
+    FILE *postfile = fopen("/tmp/post-locations.scr", "w");
+    if (postfile == nullptr) {
+        return;
+    }
+    ::fprintf(stderr, "Writing /tmp/post-locations.scr\n");
+    for (uint16_t i=0; i<num_posts; i++) {
+        const Location loc = get_post_location(i);
+        ::fprintf(postfile, "map circle %f %f %f blue\n", loc.lat*1e-7, loc.lng*1e-7, post_radius_m);
+    }
+    fclose(postfile);
+    written = true;
+    written_mode = post_location_mode;
+#endif
+}
+
 /* report SITL state via MAVLink SIMSTATE*/
 void SIM::simstate_send(mavlink_channel_t chan) const
 {
@@ -1986,34 +2047,21 @@ float SIM::measure_distance_at_angle_bf(const Location &location, Rotation orien
         fclose(rayfile);
     }
 
-    // setup a grid of posts
-    FILE *postfile = nullptr;
+    // the grid of posts
     FILE *intersectionsfile = nullptr;
     FILE * ground_intersections_fh = nullptr;
+    write_post_locations_file();
     if (write_debug_files) {
-        static bool postfile_written;
-        if (!postfile_written) {
-            ::fprintf(stderr, "Writing /tmp/post-locations.scr\n");
-            postfile_written = true;
-            postfile = fopen("/tmp/post-locations.scr", "w");
-        }
         intersectionsfile = fopen("/tmp/intersections.scr", "a");
         ground_intersections_fh = fopen("/tmp/ground-intersections.scr", "a");
     }
 #endif
 
-    const float radius_cm = 100.0f;
+    const float radius_cm = post_radius_m * 100.0f;
     float min_dist_cm = 1000000.0;
-    const uint8_t num_post_offset = 10;
-    for (int8_t x=-num_post_offset; x<num_post_offset; x++) {
-        for (int8_t y=-num_post_offset; y<num_post_offset; y++) {
-            Location post_location = post_origin;
-            post_location.offset(x*10+3, y*10+2);
-#if CONFIG_HAL_BOARD == HAL_BOARD_SITL
-            if (postfile != nullptr) {
-                ::fprintf(postfile, "map circle %f %f %f blue\n", post_location.lat*1e-7, post_location.lng*1e-7, radius_cm*0.01);
-            }
-#endif
+    for (uint16_t i=0; i<num_posts; i++) {
+        {
+            const Location post_location = get_post_location(i);
             Vector2f post_position_cm;
             if (!post_location.get_vector_xy_from_origin_NE_cm(post_position_cm)) {
                 // should probably use SITL variables...
@@ -2043,9 +2091,6 @@ float SIM::measure_distance_at_angle_bf(const Location &location, Rotation orien
 
 OUT:
 #if CONFIG_HAL_BOARD == HAL_BOARD_SITL
-    if (postfile != nullptr) {
-        fclose(postfile);
-    }
     if (intersectionsfile != nullptr) {
         fclose(intersectionsfile);
     }
@@ -2067,7 +2112,7 @@ OUT:
         range)) {
         uint32_t range_cm = range * 100;
         if (range_cm < min_dist_cm) {
-            min_dist_cm = range;
+            min_dist_cm = range_cm;
         }
         // gcs().send_text(MAV_SEVERITY_WARNING, "Range: %fm (%f,%f)", range, range_loc.lat * 1.0e-7, range_loc.lng * 1.0e-7);
         if (ground_intersections_fh != nullptr) {

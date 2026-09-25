@@ -1233,6 +1233,10 @@ void Aircraft::update_external_payload(const struct sitl_input &input)
     sitl->dronecan_sim.update();
 #endif
 
+#if AP_SIM_DRONECAN_PROXIMITY_RADAR_ENABLED
+    sitl->proximity_radar.update(sitl->state);
+#endif
+
 #if AP_SIM_GPIO_LED_1_ENABLED
     sim_led1.update(*this);
 #endif
