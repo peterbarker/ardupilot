@@ -158,7 +158,7 @@ SITL::SerialDevice *SITL_State_Common::create_serial_sim(const char *name, const
         if (ld06 != nullptr) {
             AP_HAL::panic("Only one ld06 at a time");
         }
-        ld06 = NEW_NOTHROW SITL::PS_LD06();
+        ld06 = NEW_NOTHROW SITL::PS_LD06(_sitl->proximity_sensor_parameters);
         return ld06;
 #endif  // AP_SIM_PS_LD06_ENABLED
 #if AP_SIM_PS_RPLIDARA2_ENABLED
@@ -182,7 +182,7 @@ SITL::SerialDevice *SITL_State_Common::create_serial_sim(const char *name, const
         if (rplidars2 != nullptr) {
             AP_HAL::panic("Only one rplidars2 at a time");
         }
-        rplidars2 = NEW_NOTHROW SITL::PS_RPLidarS2();
+        rplidars2 = NEW_NOTHROW SITL::PS_RPLidarS2(_sitl->proximity_sensor_parameters);
         return rplidars2;
 #endif
 #if AP_SIM_PS_TERARANGERTOWER_ENABLED
@@ -195,10 +195,10 @@ SITL::SerialDevice *SITL_State_Common::create_serial_sim(const char *name, const
 #endif
 #if AP_SIM_PS_NRA24_ENABLED
     } else if (streq(name, "nra24")) {
-        if (sf45b != nullptr) {
+        if (nra24 != nullptr) {
             AP_HAL::panic("Only one nra24 at a time");
         }
-        nra24 = new SITL::PS_NRA24(_sitl->proximity_sensor_parameters);
+        nra24 = NEW_NOTHROW SITL::PS_NRA24(_sitl->proximity_sensor_parameters);
         return nra24;
 #endif
 #if AP_SIM_PS_LIGHTWARE_SF45B_ENABLED
