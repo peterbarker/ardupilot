@@ -16305,6 +16305,78 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
         self.context_pop()
         self.reboot_sitl()
 
+    def assert_proximity_distances(self, expected, epsilon=50, timeout=10):
+        '''wait for DISTANCE_SENSOR for each orientation in expected
+        (orientation -> cm), and check they are within epsilon cm'''
+        remaining = copy.copy(expected)
+        got = {}
+        tstart = self.get_sim_time()
+        while len(remaining):
+            if self.get_sim_time_cached() - tstart > timeout:
+                raise NotAchievedException("Did not get distances for %s" % str(remaining.keys()))
+            m = self.assert_receive_message("DISTANCE_SENSOR")
+            if m.orientation not in remaining:
+                continue
+            got[m.orientation] = m.current_distance
+            del remaining[m.orientation]
+        self.progress("want=%s got=%s" % (str(expected), str(got)))
+        for orientation, want in expected.items():
+            if abs(got[orientation] - want) > epsilon:
+                raise NotAchievedException("orientation %u: want %ucm got %ucm" %
+                                           (orientation, want, got[orientation]))
+
+    def ProximityDroneCANRadar(self):
+        '''test the simulated DroneCAN proximity radar'''
+        self.set_parameters({
+            "CAN_P1_DRIVER": 1,
+            "CAN_D1_PROTOCOL": 1,
+            "PRX1_TYPE": 14,  # DroneCAN
+            "SIM_RDR_ENABLE": 1,
+            "SIM_POST_LOC": 1,  # posts around home
+        })
+        self.reboot_sitl()
+        self.wait_ready_to_arm()
+
+        # climb above the radar's view of the ground and face north.
+        # Home is in the middle of a 10m square of posts, so the
+        # posts ahead-left and ahead-right are sqrt(50)-1m away and
+        # the nearest posts straight ahead are 15m north and 5m to
+        # either side
+        self.takeoff(10, mode='GUIDED')
+        self.guided_achieve_heading(0)
+        expected = {
+            mavutil.mavlink.MAV_SENSOR_ROTATION_NONE: 1481,
+            mavutil.mavlink.MAV_SENSOR_ROTATION_YAW_45: 607,
+            mavutil.mavlink.MAV_SENSOR_ROTATION_YAW_315: 607,
+        }
+        self.delay_sim_time(2, reason='boundary to settle')
+        self.assert_proximity_distances(expected)
+
+        self.start_subtest("PointCloud only")
+        self.set_parameter("SIM_RDR_MSGS", 2)
+        self.delay_sim_time(2, reason="SectorScan to time out")
+        self.assert_proximity_distances(expected)
+
+        self.start_subtest("clear zones clear the boundary")
+        self.set_parameter("SIM_RDR_MSGS", 1)
+        # the post straight ahead is now out of range, so the zones
+        # covering it report no target and the face is cleared; clear
+        # faces report the maximum range
+        self.set_parameter("SIM_RDR_RNG_MAX", 10)
+        self.delay_sim_time(2, reason="boundary to update")
+        self.assert_proximity_distances({
+            mavutil.mavlink.MAV_SENSOR_ROTATION_NONE: 1000,
+            mavutil.mavlink.MAV_SENSOR_ROTATION_YAW_45: 607,
+            mavutil.mavlink.MAV_SENSOR_ROTATION_YAW_315: 607,
+        })
+
+        self.do_RTL()
+
+        self.start_subtest("no data when the radar stops")
+        self.set_parameter("SIM_RDR_MSGS", 0)
+        self.delay_sim_time(2, reason="radar data to time out")
+        self.assert_prearm_failure("PRX1: No Data", other_prearm_failures_fatal=False)
+
     def ProximitySensors(self):
         '''ensure proximity sensors return appropriate data'''
 
@@ -23945,6 +24017,7 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
             self.GPSBlendingLog,
             self.GPSBlendingAffinity,
             self.ProximitySensors,
+            self.ProximityDroneCANRadar,
             self.MISSION_START,
             self.AutoStartBeforeOrigin,
             self.AUTO_LAND_TO_BRAKE,
