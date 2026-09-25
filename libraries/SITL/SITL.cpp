@@ -685,11 +685,8 @@ const AP_Param::GroupInfo SIM::var_info3[] = {
     AP_SUBGROUPINFO(vicon, "VICON_", 56, SIM, ViconParms),
 #endif  // AP_SIM_VICON_ENABLED
 
-    // @Param: PS_ORIENT
-    // @DisplayName: Proximity sensor orientation
-    // @Description: Orientation of proximity sensor, from standard list of rotations
-    // @User: Advanced
-
+    // @Group: PS_
+    // @Path: ./SITL.cpp
     AP_SUBGROUPINFO(proximity_sensor_parameters, "PS_", 62, SIM, SIM::ProximitySensorParm),
 
 #ifdef SFML_JOYSTICK
@@ -1656,16 +1653,20 @@ const AP_Param::GroupInfo SIM::ModelParm::var_info[] = {
     // @Path: ./SIM_AIS.cpp
     AP_SUBGROUPPTR(ais_ptr, "AIS_", 7, SIM::ModelParm, AIS),
 #endif  // AP_SIM_AIS_ENABLED
-    AP_GROUPEND
-};
 
     // @Group: FRM_
     // @Path: ./SIM_Frame.cpp
     AP_SUBGROUPPTR(simframe_ptr, "FRM_", 8, SIM::ModelParm, Frame),
 
-// user settable parameters for airspeed sensors
+    AP_GROUPEND
+};
+
+// user settable parameters for simulated proximity sensors
 const AP_Param::GroupInfo SIM::ProximitySensorParm::var_info[] = {
-        // user settable parameters for the 1st airspeed sensor
+    // @Param: ORIENT
+    // @DisplayName: Proximity sensor orientation
+    // @Description: Orientation of simulated proximity sensor, from standard list of rotations
+    // @User: Advanced
     AP_GROUPINFO("ORIENT",  1, SIM::ProximitySensorParm,  orientation, 0),
 
     AP_GROUPEND

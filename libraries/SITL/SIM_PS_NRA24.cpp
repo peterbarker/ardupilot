@@ -19,7 +19,7 @@
 
 #include "SIM_PS_NRA24.h"
 
-#if HAL_SIM_PS_NRA24_ENABLED
+#if AP_SIM_PS_NRA24_ENABLED
 
 #include <GCS_MAVLink/GCS.h>
 #include <stdio.h>
@@ -243,4 +243,4 @@ void PS_NRA24::update_output_scan(const Location &location)
     }
 }
 
-#endif  // HAL_SIM_PS_NRA24_ENABLED
+#endif  // AP_SIM_PS_NRA24_ENABLED

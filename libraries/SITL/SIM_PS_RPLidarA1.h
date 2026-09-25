@@ -53,6 +53,8 @@ namespace SITL {
 
 class PS_RPLidarA1 : public PS_RPLidar {
 public:
+    using PS_RPLidar::PS_RPLidar;
+
     uint8_t device_info_model() const override { return 0x18; }
     uint8_t max_range() const override { return 8.0f; };
 };

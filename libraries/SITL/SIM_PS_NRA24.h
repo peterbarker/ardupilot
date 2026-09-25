@@ -52,11 +52,14 @@ rc 2 1450
 
 #include <AP_HAL/AP_HAL_Boards.h>
 
-#ifndef HAL_SIM_PS_NRA24_ENABLED
-#define HAL_SIM_PS_NRA24_ENABLED 1
+#include "SIM_config.h"
+
+#ifndef AP_SIM_PS_NRA24_ENABLED
+// work-in-progress; the packed message structures leave reserved bits uninitialised
+#define AP_SIM_PS_NRA24_ENABLED 0
 #endif
 
-#if HAL_SIM_PS_NRA24_ENABLED
+#if AP_SIM_PS_NRA24_ENABLED
 
 #include "SIM_SerialProximitySensor.h"
 
@@ -170,8 +173,8 @@ private:
     public:
         SensorVersion(SensorParameterID _id, uint32_t _value) :
             datatype(uint8_t(_id)),
-            parameter(_value),
-            result(1)
+            result(1),
+            parameter(_value)
         { }
         uint16_t msgid { (uint16_t)MessageID::SENSOR_VERSION };
         uint8_t datatype : 7;  // this is the parameter to be read/written
@@ -219,8 +222,8 @@ private:
             rangeH(distance_cm >> 8),
             rangeL(distance_cm & 0xFF),
             vrelH(velocity >> 8),
-            vrelL(velocity & 0xFF),
-            rollcount(_rollcount)
+            rollcount(_rollcount),
+            vrelL(velocity & 0xFF)
             { }
         uint16_t msgid { (uint16_t)MessageID::TARGET_INFO };
         uint8_t target_id;

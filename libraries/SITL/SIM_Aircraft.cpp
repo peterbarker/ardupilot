@@ -549,6 +549,7 @@ void Aircraft::fill_fdm(struct sitl_fdm &fdm)
 // returns perpendicular height to surface rangefinder is bouncing off
 float Aircraft::perpendicular_distance_to_rangefinder_surface() const
 {
+#if SITL_RANGEFINDER_AS_OBJECT_SENSOR
     switch ((Rotation)sitl->sonar_rot.get()) {
     case Rotation::ROTATION_PITCH_270:
         return sitl->state.height_agl;
