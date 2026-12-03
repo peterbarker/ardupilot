@@ -7019,6 +7019,34 @@ return update()
         if count == 0:
             raise NotAchievedException("No TECS messages in the ground roll")
 
+    def TakeoffTakeoffBelowHome(self):
+        '''TAKEOFF entered in flight below home altitude climbs to TKOFF_ALT'''
+        self.set_parameters({
+            "TERRAIN_ENABLE": 0,  # use the altitude above home
+            "TKOFF_ALT": 30,
+        })
+        self.takeoff(50)
+        self.change_mode('CRUISE')
+        self.delay_sim_time(15, reason="flying for longer than TAKEOFF's 10s")
+
+        # move home 200m up so the vehicle is 150m below it
+        home = self.home_position_as_location()
+        self.set_home(Location(
+            home.lat,
+            home.lng,
+            home.get_alt_m(AltFrame.ABSOLUTE) + 200,
+            AltFrame.ABSOLUTE,
+        ))
+        self.wait_altitude(-160, -140, relative=True, minimum_duration=2, timeout=30)
+
+        self.context_collect('STATUSTEXT')
+        self.change_mode('TAKEOFF')
+        self.wait_statustext("Climbing to TKOFF alt then loitering", check_context=True)
+        start_alt = self.get_altitude(relative=True)
+        self.wait_altitude(start_alt + 30, start_alt + 1000, relative=True, timeout=60)
+
+        self.disarm_vehicle(force=True)
+
     def TakeoffGround(self):
         '''Test a rolling TAKEOFF.'''
         self.takeoff_ground(5)
@@ -16983,6 +17011,7 @@ return update, 200
             self.TakeoffAuto1,
             self.TakeoffTakeoff4,
             self.TakeoffTakeoff5,
+            self.TakeoffTakeoffBelowHome,
             self.TakeoffLevelOffWind,
             self.MAVFTPBurstMissionDat,
             self.MAVFTPParamPck,
