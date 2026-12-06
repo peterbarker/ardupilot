@@ -140,6 +140,12 @@ function run_autotest() {
         # happens for this target, so this does not select a compiler
         ao="--asan"
     fi
+    if [ "$GITHUB_ACTIONS" == "true" ] && [ "$RUNNER_DEBUG" != "1" ]; then
+        # GitHub sets RUNNER_DEBUG=1 when a job is (re-)run with debug
+        # logging enabled; show passing tests' output only then
+        echo "Output of passing tests is hidden; re-run with debug logging enabled to see it"
+        ao="$ao --quiet-passing-tests"
+    fi
     Tools/autotest/autotest.py --show-test-timings --junit $ao --waf-configure-args="$w" "$BVEHICLE" "$RVEHICLE"
     ccache -s && ccache -z
 }
