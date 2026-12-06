@@ -162,6 +162,7 @@ public:
         DISABLE_PREARM_DISPLAY             = (1U << 0),
         DISABLE_STATUSTEXT_ON_STATE_CHANGE = (1U << 1),
         SKIP_IMU_CONSISTENCY_ICE_RUNNING   = (1U << 2),
+        ENSURE_MISSION_ITEMS_WITHIN_FENCE  = (1U << 3),
     };
     bool option_enabled(Option option) const {
         return (_arming_options & uint32_t(option)) != 0;
@@ -227,6 +228,9 @@ protected:
 
 #if AP_MISSION_ENABLED
     virtual bool mission_checks(bool report);
+#if AP_FENCE_ENABLED
+    bool mission_items_within_fence_checks(bool report);
+#endif  // AP_FENCE_ENABLED
 #endif  // AP_MISSION_ENABLED
 
     bool terrain_checks(bool report) const;

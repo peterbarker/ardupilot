@@ -166,7 +166,7 @@ const AP_Param::GroupInfo AP_Arming::var_info[] = {
     // @Param: OPTIONS
     // @DisplayName: Arming options
     // @Description: Options that can be applied to change arming behaviour
-    // @Bitmask: 0:Disable prearm display,1:Do not send status text on state change,2:Skip IMU consistency checks when ICE motor running
+    // @Bitmask: 0:Disable prearm display,1:Do not send status text on state change,2:Skip IMU consistency checks when ICE motor running,3:Ensure mission items are within fence
     // @User: Advanced
     AP_GROUPINFO("OPTIONS", 9,   AP_Arming, _arming_options, 0),
 
@@ -992,6 +992,12 @@ bool AP_Arming::mission_checks(bool report)
             return false;
 #endif
         }
+#if AP_FENCE_ENABLED
+        if (option_enabled(Option::ENSURE_MISSION_ITEMS_WITHIN_FENCE) &&
+            !mission_items_within_fence_checks(report)) {
+            return false;
+        }
+#endif  // AP_FENCE_ENABLED
     }
 
     // Check there are no zero altitude takeoffs
@@ -1033,6 +1039,69 @@ bool AP_Arming::mission_checks(bool report)
 
     return true;
 }
+
+#if AP_FENCE_ENABLED
+// check that every mission item the vehicle flies to is within the
+// fences which will be enforced in flight
+bool AP_Arming::mission_items_within_fence_checks(bool report)
+{
+    AC_Fence *fence = AP::fence();
+    if (fence == nullptr) {
+        return true;
+    }
+    if (!fence->enabled() &&
+        fence->auto_enabled() == AC_Fence::AutoEnable::ALWAYS_DISABLED) {
+        return true;
+    }
+    // the floor is only enforced once the vehicle has climbed through
+    // it, so takeoff and landing items are always below it
+    const uint8_t fence_types = fence->present() & ~AC_FENCE_TYPE_ALT_MIN;
+    if (fence_types == 0) {
+        return true;
+    }
+    if (!AP::ahrs().home_is_set()) {
+        check_failed(Check::MISSION, report, "Mission fence check needs home");
+        return false;
+    }
+
+    AP_Mission &mission = AP::mission();
+    const uint16_t num_commands = mission.num_commands();
+    for (uint16_t i = 1; i < num_commands; i++) {
+        if (!AP_Mission::cmd_has_location(mission.get_command_id(i))) {
+            continue;
+        }
+        AP_Mission::Mission_Command cmd;
+        if (!mission.read_cmd_from_storage(i, cmd)) {
+            check_failed(Check::MISSION, report, "Mission item %u unreadable", unsigned(i));
+            return false;
+        }
+        if (!AP_Mission::is_nav_cmd(cmd)) {
+            // e.g. a DO_SET_ROI_LOCATION, which the vehicle does not fly to
+            continue;
+        }
+        const Location &loc = cmd.content.location;
+        if (loc.lat == 0 && loc.lng == 0) {
+            // no position, e.g. a takeoff from where the vehicle is
+            continue;
+        }
+        // the fence check passes an altitude it cannot resolve, so
+        // fail here on one, e.g. a terrain altitude with no terrain data
+        float alt_m;
+        if (!loc.get_alt_m(Location::AltFrame::ABSOLUTE, alt_m) ||
+            ((fence_types & AC_FENCE_TYPE_ALT_MAX) &&
+             !loc.get_alt_m(fence->get_alt_max_frame(), alt_m))) {
+            check_failed(Check::MISSION, report, "Mission item %u alt unresolved", unsigned(i));
+            return false;
+        }
+        if (!fence->check_location_within_fence(loc, fence_types)) {
+            check_failed(Check::MISSION, report, "Mission item %u outside fence", unsigned(i));
+            return false;
+        }
+    }
+
+    return true;
+}
+#endif  // AP_FENCE_ENABLED
 #endif  // AP_MISSION_ENABLED
 
 bool AP_Arming::rangefinder_checks(bool report)
