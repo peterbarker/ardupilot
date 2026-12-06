@@ -2167,6 +2167,105 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
         self.wait_mode("RTL")
         self.wait_rtl_complete()
 
+    def MissionItemsWithinFence(self):
+        '''check ARMING_OPTIONS bit 3 refuses arming with mission items outside the fence'''
+        self.set_parameters({
+            "ARMING_MIS_ITEMS": 8,  # takeoff
+            "ARMING_OPTIONS": 8,  # ensure mission items are within fence
+            "FENCE_ENABLE": 1,
+            "FENCE_TYPE": 3,  # altitude ceiling and circle
+            "FENCE_RADIUS": 150,
+            "FENCE_ALT_MAX": 50,
+        })
+
+        WAYPOINT = mavutil.mavlink.MAV_CMD_NAV_WAYPOINT
+
+        def upload_mission(item, land=(mavutil.mavlink.MAV_CMD_NAV_LAND, 0, 0, 0)):
+            # item is mission item 2
+            self.upload_simple_relhome_mission([
+                (mavutil.mavlink.MAV_CMD_NAV_TAKEOFF, 0, 0, 20),
+                item,
+                land,
+            ])
+
+        self.start_subtest("Mission inside the fence")
+        upload_mission((WAYPOINT, 100, 0, 30))
+        self.wait_ready_to_arm()
+
+        self.start_subtest("Waypoint outside the circle")
+        upload_mission((WAYPOINT, 200, 0, 30))
+        self.assert_prearm_failure("Mission item 2 outside fence")
+
+        self.start_subtest("Not checked without ARMING_MIS_ITEMS")
+        self.set_parameter("ARMING_MIS_ITEMS", 0)
+        self.wait_ready_to_arm()
+        self.set_parameter("ARMING_MIS_ITEMS", 8)
+        self.assert_prearm_failure("Mission item 2 outside fence")
+
+        self.start_subtest("Not checked without the option")
+        self.set_parameter("ARMING_OPTIONS", 0)
+        self.wait_ready_to_arm()
+        self.set_parameter("ARMING_OPTIONS", 8)
+
+        self.start_subtest("Not checked with the fence disabled")
+        self.set_parameter("FENCE_ENABLE", 0)
+        self.wait_ready_to_arm()
+
+        self.start_subtest("Checked when the fence is enabled on arming")
+        self.set_parameter("FENCE_AUTOENABLE", 3)
+        self.assert_prearm_failure("Mission item 2 outside fence")
+        self.set_parameters({
+            "FENCE_AUTOENABLE": 0,
+            "FENCE_ENABLE": 1,
+        })
+
+        self.start_subtest("Waypoint above the ceiling")
+        upload_mission((WAYPOINT, 100, 0, 80))
+        self.assert_prearm_failure("Mission item 2 outside fence")
+
+        self.start_subtest("Landing below the floor")
+        self.set_parameters({
+            "FENCE_TYPE": 11,  # altitude ceiling, circle and floor
+            "FENCE_ALT_MIN": 10,
+        })
+        upload_mission((WAYPOINT, 100, 0, 30), land=(mavutil.mavlink.MAV_CMD_NAV_LAND, 50, 0, 0))
+        self.wait_ready_to_arm()
+        self.set_parameter("FENCE_TYPE", 3)
+
+        self.start_subtest("ROI outside the fence")
+        upload_mission((mavutil.mavlink.MAV_CMD_DO_SET_ROI_LOCATION, 500, 0, 0))
+        self.wait_ready_to_arm()
+
+        self.start_subtest("Waypoint outside the polygon")
+        home = self.home_position_as_location()
+        self.upload_fences_from_locations([
+            (mavutil.mavlink.MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION, [
+                self.offset_location_ne(home, -100, -100),
+                self.offset_location_ne(home, 100, -100),
+                self.offset_location_ne(home, 100, 100),
+                self.offset_location_ne(home, -100, 100),
+            ]),
+        ])
+        self.set_parameter("FENCE_TYPE", 7)  # altitude ceiling, circle and polygon
+        upload_mission((WAYPOINT, 50, 0, 30))
+        self.wait_ready_to_arm()
+        upload_mission((WAYPOINT, 120, 0, 30))  # inside the circle
+        self.assert_prearm_failure("Mission item 2 outside fence")
+        self.clear_fence()
+        self.set_parameter("FENCE_TYPE", 3)
+
+        self.start_subtest("Terrain altitude")
+        self.install_terrain_handlers_context()
+        upload_mission((WAYPOINT, 100, 0, 20, {
+            "frame": mavutil.mavlink.MAV_FRAME_GLOBAL_TERRAIN_ALT,
+        }))
+        self.wait_ready_to_arm(timeout=200)
+        self.set_parameter("TERRAIN_ENABLE", 0)
+        self.assert_prearm_failure(
+            "Mission item 2 alt unresolved",
+            ignore_prearm_failures=["terrain disabled"],
+        )
+
     def CustomController(self, timeout=300):
         '''Test Custom Controller'''
         self.progress("Configure custom controller parameters")
@@ -27971,6 +28070,7 @@ return update, 1000
             self.BatteryFailsafeTwoStageSmartRTLDoLandStart,
             self.MinAltFenceAvoid,
             self.FenceFloorEnabledLanding,
+            self.MissionItemsWithinFence,
             self.FenceUpload_MissionItem,
             self.GPSGlitchLoiter,
             self.AirModeStabZeroThrottle,
