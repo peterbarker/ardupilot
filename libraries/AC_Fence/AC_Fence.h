@@ -131,7 +131,11 @@ public:
     uint8_t check(bool disable_auto_fence = false);
 
     // returns true if the location is within fence (used to reject waypoints outside the fence)
-    bool check_location_within_fence(const class Location& loc);
+    bool check_location_within_fence(const class Location& loc) {
+        return check_location_within_fence(loc, get_enabled_fences());
+    }
+    // returns true if the location is within those of fence_types which are present
+    bool check_location_within_fence(const class Location& loc, uint8_t fence_types);
 
     /// get_breaches - returns bit mask of the fence types that have been breached
     uint8_t get_breaches() const { return _breached_fences; }
