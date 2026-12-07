@@ -482,7 +482,9 @@ class PSpawnStdPrettyPrinter(object):
     before printing to stdout/stderr.  To be used to pass to
     pexpect.spawn's logfile argument
     '''
-    def __init__(self, output=sys.stdout, prefix="stdout"):
+    def __init__(self, output=None, prefix="stdout"):
+        # None means whatever sys.stdout is when a line is printed, so
+        # that output reaches a per-test tee installed after the spawn
         self.output = output
         self.prefix = prefix
         self.buffer = ""
