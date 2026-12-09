@@ -79,8 +79,9 @@ void AP_Mission::init()
 #endif
 
     // work out maximum index for our storage size
-    if (_storage.size() >= AP_MISSION_EEPROM_COMMAND_SIZE+4) {
-        _commands_max = (_storage.size()-4U) / AP_MISSION_EEPROM_COMMAND_SIZE;
+    if (_storage.size() >= STORAGE_ITEMS_OFFSET) {
+        // home is index 0, items follow it
+        _commands_max = 1U + (_storage.size() - STORAGE_ITEMS_OFFSET) / AP_MISSION_EEPROM_COMMAND_SIZE;
     }
     if (_cmd_total.get() > _commands_max) {
         // wipe mission if storage not available, but don't save. This allows sdcard error to be fixed and reboot
@@ -938,7 +939,7 @@ bool AP_Mission::read_cmd_from_storage(uint16_t index, Mission_Command& cmd) con
     // Find out proper location in memory by using the start_byte position + the index
     // we can load a command, we don't process it yet
     // read WP position
-    const uint16_t pos_in_storage = 4 + (index * AP_MISSION_EEPROM_COMMAND_SIZE);
+    const uint16_t pos_in_storage = storage_offset_for_index(index);
 
     PackedContent packed_content {};
 
@@ -1038,11 +1039,22 @@ bool AP_Mission::write_cmd_to_storage(uint16_t index, const Mission_Command& cmd
 {
     WITH_SEMAPHORE(_rsem);
 
-    // range check cmd's index
-    if (index >= num_commands_max()) {
+    // range check cmd's index; home has its own storage
+    if (index == 0 || index >= num_commands_max()) {
         return false;
     }
 
+    write_cmd_at_offset(storage_offset_for_index(index), cmd);
+
+    // remember when the mission last changed
+    _last_change_time_ms = AP_HAL::millis();
+
+    // return success
+    return true;
+}
+
+void AP_Mission::write_cmd_at_offset(uint16_t pos_in_storage, const Mission_Command& cmd)
+{
     PackedContent packed {};
     if (stored_in_location(cmd.id)) {
         // Location is not PACKED; field-wise copy it:
@@ -1062,9 +1074,6 @@ bool AP_Mission::write_cmd_to_storage(uint16_t index, const Mission_Command& cmd
                       "packed.bytes is big enough to take content");
         memcpy(packed.bytes, &cmd.content, 12);
     }
-
-    // calculate where in storage the command should be placed
-    uint16_t pos_in_storage = 4 + (index * AP_MISSION_EEPROM_COMMAND_SIZE);
 
     if (cmd.id < 256) {
         // for commands below 256 we store up to 12 bytes
@@ -1086,15 +1095,6 @@ bool AP_Mission::write_cmd_to_storage(uint16_t index, const Mission_Command& cmd
         _storage.write_uint16(pos_in_storage+3, cmd.p1);
         _storage.write_block(pos_in_storage+5, packed.bytes, 10);
     }
-
-    // remember when the mission last changed
-    if (index != 0) {
-        // Update of home location is not a true change
-        _last_change_time_ms = AP_HAL::millis();
-    }
-
-    // return success
-    return true;
 }
 
 /// write_home_to_storage - writes the special purpose cmd 0 (home) to storage
@@ -1104,7 +1104,10 @@ void AP_Mission::write_home_to_storage()
     Mission_Command home_cmd = {};
     home_cmd.id = MAV_CMD_NAV_WAYPOINT;
     home_cmd.content.location = AP::ahrs().get_home();
-    write_cmd_to_storage(0,home_cmd);
+    if (num_commands_max() > 0) {
+        WITH_SEMAPHORE(_rsem);
+        write_cmd_at_offset(STORAGE_HOME_OFFSET, home_cmd);
+    }
 
     // Make sure command total reflects that home has been added
     if (_cmd_total < 1) {
@@ -3252,7 +3255,11 @@ const char *AP_Mission::Mission_Command::type() const
  */
 uint16_t AP_Mission::get_command_id(uint16_t index) const
 {
-    const uint16_t pos_in_storage = 4 + (index * AP_MISSION_EEPROM_COMMAND_SIZE);
+    if (index == 0) {
+        // home, as returned by read_cmd_from_storage
+        return MAV_CMD_NAV_WAYPOINT;
+    }
+    const uint16_t pos_in_storage = storage_offset_for_index(index);
     uint8_t b[3] {};
     if (!_storage.read_block(b, pos_in_storage, sizeof(b))) {
         return 0U;

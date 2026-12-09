@@ -834,6 +834,20 @@ private:
 
     static StorageAccess _storage;
 
+    // layout of the mission storage area:
+    //   offset 0:  format version (AP_MISSION_EEPROM_VERSION, 4 bytes)
+    //   offset 4:  home, written by write_home_to_storage(); it is
+    //              never read back as mission item 0
+    //   offset 19: mission items 1 onwards
+    static constexpr uint16_t STORAGE_HOME_OFFSET = 4;
+    static constexpr uint16_t STORAGE_HOME_SIZE = AP_MISSION_EEPROM_COMMAND_SIZE;
+    static constexpr uint16_t STORAGE_ITEMS_OFFSET = STORAGE_HOME_OFFSET + STORAGE_HOME_SIZE;
+
+    // offset in _storage of mission item index; index must be at least 1
+    static uint16_t storage_offset_for_index(uint16_t index) {
+        return STORAGE_ITEMS_OFFSET + (index - 1) * AP_MISSION_EEPROM_COMMAND_SIZE;
+    }
+
     static bool stored_in_location(uint16_t id);
 
     // record of how many times a do-jump command has been run. The mission keeps one set of these
@@ -870,9 +884,12 @@ private:
     ///
 
     /// write_cmd_to_storage - write a command to storage
-    ///     cmd.index is used to calculate the storage location
+    ///     index is used to calculate the storage location; it may not be 0 (home)
     ///     true is returned if successful
     bool write_cmd_to_storage(uint16_t index, const Mission_Command& cmd);
+
+    // write cmd to storage at pos_in_storage in the 15-byte command format
+    void write_cmd_at_offset(uint16_t pos_in_storage, const Mission_Command& cmd);
 
     /// complete - mission is marked complete and clean-up performed including calling the mission_complete_fn
     void complete();
