@@ -76,6 +76,9 @@ protected:
 
     // sends NAV_CONTROLLER_OUTPUT with the target attitude and the current mode's bearing, distance and errors
     void send_nav_controller_output() const override;
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+    bool fill_nav_controller_output_v2(mavlink_nav_controller_output_v2_t &pkt) const override;
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
 
     // returns the MAVLink protocol capabilities Copter supports
     uint64_t capabilities() const override;

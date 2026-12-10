@@ -208,6 +208,82 @@ void GCS_MAVLINK_Copter::send_nav_controller_output() const
         flightmode->crosstrack_error_m());
 }
 
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+// fills NAV_CONTROLLER_OUTPUT_V2 with what the attitude and position
+// controllers are controlling; the rest stays NaN
+bool GCS_MAVLINK_Copter::fill_nav_controller_output_v2(mavlink_nav_controller_output_v2_t &pkt) const
+{
+    if (!copter.ap.initialised) {
+        return false;
+    }
+
+    // on the ground (armed or not) the modes keep updating relaxed
+    // controllers, which steer nothing
+    if (!copter.motors->armed() || copter.ap.land_complete) {
+        return true;
+    }
+
+    const Mode *flightmode = copter.flightmode;
+    const AC_PosControl &pos_control = *copter.pos_control;
+
+    // the yaw target is a heading setpoint even where the pilot
+    // commands a yaw rate: the attitude controller integrates the rate
+    // into it and corrects towards it, and the same for roll and
+    // pitch.  Except in ACRO with RATE_LOOP_ONLY, which overwrites the
+    // attitude target with the current attitude every loop
+    bool attitude_controlled = true;
+#if MODE_ACRO_ENABLED
+    if (flightmode->mode_number() == Mode::Number::ACRO &&
+        (copter.g2.acro_options.get() & uint8_t(ModeAcro::AcroOptions::RATE_LOOP_ONLY))) {
+        attitude_controlled = false;
+    }
+#endif  // MODE_ACRO_ENABLED
+    if (attitude_controlled) {
+        const Vector3f &targets_rad = copter.attitude_control->get_att_target_euler_rad();
+        pkt.desired_roll = degrees(targets_rad.x);
+        pkt.desired_pitch = degrees(targets_rad.y);
+        pkt.desired_heading = wrap_360(degrees(targets_rad.z));
+    }
+
+    // altitude is AMSL, so it needs the vehicle's own AMSL altitude
+    Location loc;
+    float alt_amsl_m;
+    if (pos_control.D_is_active() &&
+        AP::ahrs().get_location(loc) &&
+        loc.get_alt_m(Location::AltFrame::ABSOLUTE, alt_amsl_m)) {
+        pkt.altitude_error = -pos_control.get_pos_error_D_m();
+        pkt.desired_altitude = alt_amsl_m + pkt.altitude_error;
+    }
+
+    if (pos_control.NE_is_active()) {
+        const Vector2f vel_ne_ms = pos_control.get_vel_target_NED_ms().xy();
+        pkt.speed_type = NAV_CONTROLLER_SPEED_TYPE_GROUNDSPEED;
+        pkt.desired_speed = vel_ne_ms.length();
+        pkt.speed_error = pkt.desired_speed - pos_control.get_vel_estimate_NED_ms().xy().length();
+
+        // a velocity this small has no meaningful direction
+        const float course_min_speed_ms = 0.5;
+        if (pkt.desired_speed >= course_min_speed_ms) {
+            pkt.desired_course = wrap_360(degrees(vel_ne_ms.angle()));
+        }
+    }
+
+    // only modes flying to a location have a target and a track to it
+    Location target_loc;
+    if (flightmode->get_wp(target_loc)) {
+        pkt.target_bearing = wrap_360(flightmode->wp_bearing_deg());
+        pkt.target_distance = flightmode->wp_distance_m();
+        float xtrack_error_m;
+        if (pos_control.NE_is_active() &&
+            pos_control.get_crosstrack_error_right_m(xtrack_error_m)) {
+            pkt.xtrack_error = xtrack_error_m;
+        }
+    }
+
+    return true;
+}
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+
 // returns the VFR_HUD airspeed from an airspeed sensor, the EKF wind estimate or ground speed, in that order
 float GCS_MAVLINK_Copter::vfr_hud_airspeed() const
 {
