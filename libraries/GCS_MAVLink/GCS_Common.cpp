@@ -1079,6 +1079,9 @@ ap_message GCS_MAVLINK::mavlink_id_to_ap_message_id(const uint32_t mavlink_id) c
 #endif
         { MAVLINK_MSG_ID_MEMINFO,               MSG_MEMINFO},
         { MAVLINK_MSG_ID_NAV_CONTROLLER_OUTPUT, MSG_NAV_CONTROLLER_OUTPUT},
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+        { MAVLINK_MSG_ID_NAV_CONTROLLER_OUTPUT_V2, MSG_NAV_CONTROLLER_OUTPUT_V2},
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
         { MAVLINK_MSG_ID_MISSION_CURRENT,       MSG_CURRENT_WAYPOINT},
         { MAVLINK_MSG_ID_SERVO_OUTPUT_RAW,      MSG_SERVO_OUTPUT_RAW},
         { MAVLINK_MSG_ID_RC_CHANNELS,           MSG_RC_CHANNELS},
@@ -6598,6 +6601,32 @@ void GCS_MAVLINK::send_autopilot_state_for_gimbal_device() const
 #endif  // AP_AHRS_ENABLED
 }
 
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+// sends NAV_CONTROLLER_OUTPUT_V2: everything the vehicle doesn't fill
+// in is NaN, which the message defines as not controlled
+void GCS_MAVLINK::send_nav_controller_output_v2() const
+{
+    mavlink_nav_controller_output_v2_t pkt {};
+    pkt.time_boot_ms = AP_HAL::millis();
+    pkt.altitude_frame = MAV_FRAME_GLOBAL;
+    pkt.desired_roll = NaNf;
+    pkt.desired_pitch = NaNf;
+    pkt.desired_heading = NaNf;
+    pkt.desired_course = NaNf;
+    pkt.desired_altitude = NaNf;
+    pkt.altitude_error = NaNf;
+    pkt.desired_speed = NaNf;
+    pkt.speed_error = NaNf;
+    pkt.target_bearing = NaNf;
+    pkt.target_distance = NaNf;
+    pkt.xtrack_error = NaNf;
+    if (!fill_nav_controller_output_v2(pkt)) {
+        return;
+    }
+    mavlink_msg_nav_controller_output_v2_send_struct(chan, &pkt);
+}
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+
 #if AP_MAVLINK_MSG_FLIGHT_INFORMATION_ENABLED
 void GCS_MAVLINK::send_flight_information()
 {
@@ -7053,6 +7082,13 @@ bool GCS_MAVLINK::try_send_message(const enum ap_message id)
         CHECK_PAYLOAD_SIZE(NAV_CONTROLLER_OUTPUT);
         send_nav_controller_output();
         break;
+
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+    case MSG_NAV_CONTROLLER_OUTPUT_V2:
+        CHECK_PAYLOAD_SIZE(NAV_CONTROLLER_OUTPUT_V2);
+        send_nav_controller_output_v2();
+        break;
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
 
 #if AP_AHRS_ENABLED
     case MSG_AHRS:

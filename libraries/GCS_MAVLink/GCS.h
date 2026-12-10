@@ -373,6 +373,14 @@ public:
 #endif
     void send_proximity();
     virtual void send_nav_controller_output() const = 0;
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+    // sends NAV_CONTROLLER_OUTPUT_V2 if the vehicle fills it in
+    void send_nav_controller_output_v2() const;
+    // fills in NAV_CONTROLLER_OUTPUT_V2, whose floats arrive as NaN
+    // (not controlled) and whose time_boot_ms is already set.  Returns
+    // false if the vehicle doesn't send the message
+    virtual bool fill_nav_controller_output_v2(mavlink_nav_controller_output_v2_t &pkt) const { return false; }
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
     virtual void send_pid_tuning() = 0;
     void send_ahrs2();
     void send_system_time() const;
