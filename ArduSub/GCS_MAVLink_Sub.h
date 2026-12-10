@@ -29,6 +29,9 @@ protected:
     void send_banner() override;
 
     void send_nav_controller_output() const override;
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+    bool fill_nav_controller_output_v2(mavlink_nav_controller_output_v2_t &pkt) const override;
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
     // returns a Location to which the vehicle is currently heading, or
     // would head to in an autonomous mode
     bool get_target_location(Location &loc) const override;

@@ -93,6 +93,41 @@ void GCS_MAVLINK_Sub::send_nav_controller_output() const
         0);
 }
 
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+// fills NAV_CONTROLLER_OUTPUT_V2 with the attitude target and the
+// location being driven to; the rest stays NaN.  No altitude: a sub's
+// altitude is usually a depth below the surface, not AMSL
+bool GCS_MAVLINK_Sub::fill_nav_controller_output_v2(mavlink_nav_controller_output_v2_t &pkt) const
+{
+    // MANUAL and MOTOR_DETECT drive the motors directly, leaving the
+    // attitude controller relaxed
+    if (!sub.motors.armed() ||
+        sub.control_mode == Mode::Number::MANUAL ||
+        sub.control_mode == Mode::Number::MOTOR_DETECT) {
+        return true;
+    }
+
+    const Vector3f &targets_cd = sub.attitude_control.get_att_target_euler_cd();
+    pkt.desired_roll = targets_cd.x * 0.01;
+    pkt.desired_pitch = targets_cd.y * 0.01;
+    pkt.desired_heading = wrap_360(targets_cd.z * 0.01);
+
+    Location loc;
+    Location target_loc;
+    if (get_target_location(target_loc) && AP::ahrs().get_location(loc)) {
+        pkt.target_bearing = wrap_360(degrees(loc.get_bearing(target_loc)));
+        pkt.target_distance = loc.get_distance(target_loc);
+        float xtrack_error_m;
+        if (sub.pos_control.NE_is_active() &&
+            sub.pos_control.get_crosstrack_error_right_m(xtrack_error_m)) {
+            pkt.xtrack_error = xtrack_error_m;
+        }
+    }
+
+    return true;
+}
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+
 // returns a Location to which the vehicle is currently heading, or
 // would head in an autonomous mode
 bool GCS_MAVLINK_Sub::get_target_location(Location &loc) const
