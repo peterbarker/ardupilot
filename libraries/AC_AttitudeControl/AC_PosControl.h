@@ -598,6 +598,12 @@ public:
     // Used to assess horizontal deviation from path.
     float crosstrack_error_m() const;
 
+    // Gets the distance from the active trajectory in meters, positive
+    // when the vehicle is to the right of it (looking along the desired
+    // velocity).  Returns false if there is no desired horizontal
+    // velocity, and so no direction of travel.  For reporting only
+    bool get_crosstrack_error_right_m(float &error_m) const;
+
     // Resets NED position controller state to prevent transients when exiting standby.
     // Zeros I-terms and aligns targets to current position.
     void NED_standby_reset();

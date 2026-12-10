@@ -1573,6 +1573,22 @@ float AC_PosControl::crosstrack_error_m() const
     }
 }
 
+// Gets the distance from the active trajectory in meters, positive
+// when the vehicle is to the right of it (looking along the desired
+// velocity).  Returns false if there is no desired horizontal velocity.
+bool AC_PosControl::get_crosstrack_error_right_m(float &error_m) const
+{
+    const Vector2f vel_ne_ms = _vel_desired_ned_ms.xy();
+    if (is_zero(vel_ne_ms.length_squared())) {
+        return false;
+    }
+    // the cross product of the target's offset from the vehicle with
+    // the direction of travel is positive when the target is to the left
+    const Vector2f pos_error = (_pos_target_ned_m.xy() - _pos_estimate_ned_m.xy()).tofloat();
+    error_m = pos_error % vel_ne_ms.normalized();
+    return true;
+}
+
 #if APM_BUILD_TYPE(APM_BUILD_ArduPlane)
     // Returns true if the requested forward pitch is limited by the configured tilt constraint.
 bool AC_PosControl::get_fwd_pitch_is_limited() const 
