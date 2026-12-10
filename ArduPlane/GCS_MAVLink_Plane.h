@@ -39,6 +39,9 @@ protected:
     uint64_t capabilities() const override;
 
     void send_nav_controller_output() const override;
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+    bool fill_nav_controller_output_v2(mavlink_nav_controller_output_v2_t &pkt) const override;
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
     void send_pid_tuning() override;
 
     void handle_manual_control_axes(const mavlink_manual_control_t &packet, const uint32_t tnow) override;
@@ -49,6 +52,13 @@ protected:
     uint8_t send_available_mode(uint8_t index) const override;
 
 private:
+
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+    void fill_nav_controller_output_v2_fixed_wing(mavlink_nav_controller_output_v2_t &pkt) const;
+#if HAL_QUADPLANE_ENABLED
+    void fill_nav_controller_output_v2_vtol(mavlink_nav_controller_output_v2_t &pkt) const;
+#endif  // HAL_QUADPLANE_ENABLED
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
 
     void send_pid_info(const struct AP_PIDInfo *pid_info, const uint8_t axis, const float achieved);
 
