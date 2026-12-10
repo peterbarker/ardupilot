@@ -21,6 +21,9 @@ protected:
     uint64_t capabilities() const override;
 
     void send_nav_controller_output() const override;
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+    bool fill_nav_controller_output_v2(mavlink_nav_controller_output_v2_t &pkt) const override;
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
     void send_pid_tuning() override;
 
 #if HAL_LOGGING_ENABLED

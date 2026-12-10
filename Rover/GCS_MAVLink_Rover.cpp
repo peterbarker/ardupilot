@@ -97,6 +97,72 @@ void GCS_MAVLINK_Rover::send_nav_controller_output() const
         control_mode->crosstrack_error_m());
 }
 
+#if AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+// fills NAV_CONTROLLER_OUTPUT_V2 with what the steering, speed and
+// position controllers are controlling; the rest stays NaN
+bool GCS_MAVLINK_Rover::fill_nav_controller_output_v2(mavlink_nav_controller_output_v2_t &pkt) const
+{
+    // disarmed, nothing is steered or driven
+    if (!rover.arming.is_armed()) {
+        return true;
+    }
+
+    AR_AttitudeControl &attitude_control = rover.g2.attitude_control;
+
+    // only a balance bot controls its pitch
+    if (rover.is_balancebot()) {
+        pkt.desired_pitch = degrees(attitude_control.get_desired_pitch());
+    }
+
+    // Rover steers either to a heading (Loiter, Simple, Follow, Guided
+    // and Auto yaw commands, sailboats tacking upwind) or along the
+    // position controller's course, never both: while a sailboat
+    // tacks, the position controller still points at the waypoint but
+    // does not steer
+    float heading_rad;
+    if (attitude_control.get_desired_heading_rad(heading_rad)) {
+        pkt.desired_heading = wrap_360(degrees(heading_rad));
+    } else if (rover.g2.pos_control.is_active()) {
+        // the direction of the velocity the controller steers to,
+        // which points backwards when reversing.  Not the path's
+        // desired velocity: AR_WPNav slows the path when the vehicle
+        // falls behind it, so for a slow boat that decays to nothing
+        // while the position correction does the steering
+        const Vector2f &vel_ne_ms = rover.g2.pos_control.get_vel_target();
+        // a velocity this small has no meaningful direction
+        const float course_min_speed_ms = 0.5;
+        if (vel_ne_ms.length() >= course_min_speed_ms) {
+            pkt.desired_course = wrap_360(degrees(vel_ne_ms.angle()));
+        }
+    }
+
+    // negative when reversing.  The speed controller works on forward
+    // speed, so the error does too; it stays NaN if that is unknown
+    if (attitude_control.speed_control_active()) {
+        pkt.speed_type = NAV_CONTROLLER_SPEED_TYPE_GROUNDSPEED;
+        pkt.desired_speed = attitude_control.get_desired_speed();
+        float forward_speed_ms;
+        if (attitude_control.get_forward_speed(forward_speed_ms)) {
+            pkt.speed_error = pkt.desired_speed - forward_speed_ms;
+        }
+    }
+
+    // the location being driven to, in modes which drive to one
+    Location target_loc;
+    if (rover.control_mode->get_desired_location(target_loc)) {
+        pkt.target_bearing = wrap_360(degrees(rover.current_loc.get_bearing(target_loc)));
+        pkt.target_distance = rover.current_loc.get_distance(target_loc);
+    }
+
+    // AR_WPNav's crosstrack error is positive left of the track
+    if (rover.g2.wp_nav.is_active()) {
+        pkt.xtrack_error = -rover.g2.wp_nav.crosstrack_error_m();
+    }
+
+    return true;
+}
+#endif  // AP_MAVLINK_MSG_NAV_CONTROLLER_OUTPUT_V2_ENABLED
+
 int16_t GCS_MAVLINK_Rover::vfr_hud_throttle() const
 {
     return rover.g2.motors.get_throttle();
