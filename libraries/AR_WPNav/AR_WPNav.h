@@ -106,10 +106,10 @@ public:
     // parameter var table
     static const struct AP_Param::GroupInfo var_info[];
 
-protected:
-
     // true if update has been called recently
     bool is_active() const;
+
+protected:
 
     // move target location along track from origin to destination using SCurves navigation
     void advance_wp_target_along_track(const Location &current_loc, float dt);
