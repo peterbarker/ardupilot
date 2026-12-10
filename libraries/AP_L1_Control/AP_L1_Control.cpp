@@ -275,6 +275,7 @@ void AP_L1_Control::update_waypoint(const Location &prev_WP, const Location &nex
 
     // calculate distance to target track, for reporting
     _crosstrack_error = A_air % AB;
+    _crosstrack_from = CrosstrackFrom::TRACK;
 
     // Determine if the aircraft is behind a +-135 degree degree arc centred on WP A
     // and further than L1 distance from WP A. Then use WP A as the L1 reference point
@@ -424,6 +425,8 @@ void AP_L1_Control::update_loiter(const Location &center_WP, float radius, int8_
 
     // keep crosstrack error for reporting
     _crosstrack_error = xtrackErrCirc;
+    _crosstrack_from = CrosstrackFrom::LOITER_CIRCLE;
+    _crosstrack_loiter_direction = loiter_direction;
 
     // Calculate PD control correction to circle waypoint_ahrs.roll
     float latAccDemCircPD = (xtrackErrCirc * Kx + xtrackVelCirc * Kv);
@@ -523,6 +526,7 @@ void AP_L1_Control::update_heading_hold(int32_t navigation_heading_cd)
     _last_loiter.reached_loiter_target_ms = 0;
 
     _crosstrack_error = 0;
+    _crosstrack_from = CrosstrackFrom::NOTHING;
 
     _bearing_error = Nu; // bearing error angle (radians), +ve to left of track
 
@@ -541,6 +545,7 @@ void AP_L1_Control::update_level_flight(void)
     _nav_bearing = _ahrs.get_yaw_rad();
     _bearing_error = 0;
     _crosstrack_error = 0;
+    _crosstrack_from = CrosstrackFrom::NOTHING;
 
     // Waypoint capture status is always false during heading hold
     _WPcircle = false;
@@ -549,4 +554,23 @@ void AP_L1_Control::update_level_flight(void)
     _latAccDem = 0;
 
     _data_is_stale = false; // status are correctly updated with current waypoint data
+}
+
+// get the distance from the desired track from the latest update,
+// positive when the vehicle is to the right of the track
+bool AP_L1_Control::get_crosstrack_error_right_m(float &error_m) const
+{
+    switch (_crosstrack_from) {
+    case CrosstrackFrom::NOTHING:
+        return false;
+    case CrosstrackFrom::TRACK:
+        error_m = -_crosstrack_error;
+        return true;
+    case CrosstrackFrom::LOITER_CIRCLE:
+        // flying clockwise the centre is on the right, so outside the
+        // circle is left of it
+        error_m = -_crosstrack_loiter_direction * _crosstrack_error;
+        return true;
+    }
+    return false;
 }

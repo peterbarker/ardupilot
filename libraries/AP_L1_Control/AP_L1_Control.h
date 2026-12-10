@@ -43,6 +43,13 @@ public:
     int32_t bearing_error_cd(void) const override;
 
     float crosstrack_error_m(void) const override { return _crosstrack_error; }
+
+    // get the distance from the desired track from the latest update,
+    // positive when the vehicle is to the right of the track (looking
+    // along it).  The track is the line between waypoints or the
+    // loiter circle.  Returns false if the latest update followed no
+    // track (heading hold, level flight).  For reporting purposes only
+    bool get_crosstrack_error_right_m(float &error_m) const;
     float crosstrack_error_integrator(void) const override { return _L1_xtrack_i; }
 
     int32_t target_bearing_cd(void) const override;
@@ -99,6 +106,14 @@ private:
 
     // crosstrack error in meters
     float _crosstrack_error;
+
+    // what _crosstrack_error was measured from, for reporting its sign
+    enum class CrosstrackFrom : uint8_t {
+        NOTHING,
+        TRACK,          // +ve left of the track
+        LOITER_CIRCLE,  // +ve outside the circle
+    } _crosstrack_from = CrosstrackFrom::NOTHING;
+    int8_t _crosstrack_loiter_direction;  // 1 is clockwise, -1 counter-clockwise
 
     // target bearing in centi-degrees from last update
     int32_t _target_bearing_cd;
