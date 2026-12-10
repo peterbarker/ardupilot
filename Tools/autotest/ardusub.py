@@ -23,6 +23,7 @@ from pysim import util
 from vehicle_test_suite import AltFrame
 from vehicle_test_suite import Location
 from vehicle_test_suite import NotAchievedException
+from vehicle_test_suite import NCO2
 
 # get location of scripts
 testdir = os.path.dirname(os.path.realpath(__file__))
@@ -2060,6 +2061,30 @@ class AutoTestSub(vehicle_test_suite.TestSuite):
         if len(failures):
             raise NotAchievedException("; ".join(failures))
 
+    def NavControllerOutputV2(self):
+        '''check NAV_CONTROLLER_OUTPUT_V2'''
+        self.change_mode('MANUAL')
+        self.wait_ready_to_arm()
+        self.progress("Disarmed: nothing is being controlled")
+        self.wait_nav_controller_output_v2(0, attitude=False, target=False, xtrack=False, minimum_duration=2)
+
+        self.arm_vehicle()
+        self.progress("MANUAL: the motors follow the sticks, no heading is held")
+        self.wait_nav_controller_output_v2(0, attitude=False, target=False, xtrack=False, minimum_duration=2)
+
+        self.progress("STABILIZE: the attitude controller holds the heading")
+        heading = self.get_heading()
+        self.change_mode('STABILIZE')
+        self.wait_nav_controller_output_v2(
+            NCO2.HEADING,
+            expected_heading=heading,
+            attitude=True,
+            target=False,
+            xtrack=False,
+            minimum_duration=2,
+        )
+        self.disarm_vehicle()
+
     def tests(self):
         '''return list of all tests'''
         ret = super(AutoTestSub, self).tests()
@@ -2116,6 +2141,7 @@ class AutoTestSub(vehicle_test_suite.TestSuite):
             self.GuidedPosVelAccel,
             self.GuidedAboveTerrain,
             self.DisarmMidRollRearm,
+            self.NavControllerOutputV2,
         ])
 
         return ret

@@ -959,6 +959,222 @@ class WaitAndMaintainAttitude(WaitAndMaintain):
         return " ".join(axis_progress)
 
 
+class NCO2(enum.IntFlag):
+    '''which NAV_CONTROLLER_OUTPUT_V2 setpoints a test expects to be
+    controlled (not NaN)'''
+    COURSE = 1
+    HEADING = 2
+    ALTITUDE = 4
+    SPEED = 8
+
+
+class WaitAndMaintainNavControllerOutputV2(WaitAndMaintain):
+    '''Waits for NAV_CONTROLLER_OUTPUT_V2 to have exactly the
+    setpoints in controlled (an NCO2) set, the rest NaN, with each
+    matching what the vehicle is doing.'''
+    def __init__(self,
+                 test_suite,
+                 controlled,
+                 speed_type=None,
+                 heading_tolerance=10,
+                 course_tolerance="heading_tolerance",
+                 speed_tolerance=2,
+                 expected_course=None,
+                 expected_heading=None,
+                 expected_speed=None,
+                 expected_height_above_terrain=None,
+                 attitude=None,
+                 target=None,
+                 xtrack=None,
+                 **kwargs):
+        '''speed_tolerance=None skips comparing speed with the
+        vehicle's speed (when it cannot achieve it), and
+        course_tolerance=None the course with the vehicle's course
+        (when turning: a navigation controller's course leads).  The
+        course tolerance defaults to the heading tolerance.  expected_*
+        compare the setpoints with known values as well as with what
+        the vehicle is doing; expected_height_above_terrain compares
+        the AMSL altitude with the terrain under the vehicle (from
+        TERRAIN_REPORT) plus that height.
+
+        attitude, target and xtrack are None to skip checking them,
+        False for NaN, or True for set.  A set target is compared with
+        NAV_CONTROLLER_OUTPUT.target_bearing and wp_dist.  xtrack=True
+        compares xtrack_error with NAV_CONTROLLER_OUTPUT.xtrack_error,
+        negated (positive left of track, as ArduPlane and Rover send
+        it); xtrack="magnitude" compares only the magnitude (unsigned,
+        as ArduCopter sends it)'''
+        super().__init__(test_suite, **kwargs)
+        self.controlled = NCO2(controlled)
+        self.speed_type = speed_type
+        self.heading_tolerance = heading_tolerance
+        self.course_tolerance = heading_tolerance if course_tolerance == "heading_tolerance" else course_tolerance
+        self.speed_tolerance = speed_tolerance
+        self.expected_course = expected_course
+        self.expected_heading = expected_heading
+        self.expected_speed = expected_speed
+        self.expected_height_above_terrain = expected_height_above_terrain
+        self.attitude = attitude
+        self.target = target
+        self.xtrack = xtrack
+
+    def announce_start_text(self):
+        return f"Waiting for NAV_CONTROLLER_OUTPUT_V2 to control {self.controlled!r} with matching setpoints"
+
+    @staticmethod
+    def check_nan(problems, m, fields, want_set):
+        '''checks each of fields is set (not NaN) or NaN, as want_set
+        says; returns True if they all are'''
+        ok = True
+        for field in fields:
+            value = getattr(m, field)
+            if want_set and math.isnan(value):
+                problems.append(f"{field} is NaN")
+                ok = False
+            elif not want_set and not math.isnan(value):
+                problems.append(f"{field}={value:.2f} want NaN")
+                ok = False
+        return ok
+
+    def check_angle_range(self, problems, m, field):
+        value = getattr(m, field)
+        if not 0 <= value < 360:
+            problems.append(f"{field}={value:.1f} out of range")
+            return False
+        return True
+
+    def get_current_value(self):
+        '''returns the message and a list of what is wrong with it'''
+        ts = self.test_suite
+        m = ts.assert_receive_message('NAV_CONTROLLER_OUTPUT_V2', timeout=10)
+        self.legacy = ts.mav.messages.get('NAV_CONTROLLER_OUTPUT')
+        vfr_hud = ts.assert_receive_message('VFR_HUD', timeout=10)
+        gpi = ts.assert_receive_message('GLOBAL_POSITION_INT', timeout=10)
+        problems = []
+        controlled = self.controlled
+
+        if self.check_nan(problems, m, ["desired_course"], NCO2.COURSE in controlled) and NCO2.COURSE in controlled:
+            course = math.degrees(math.atan2(gpi.vy, gpi.vx)) % 360
+            if self.check_angle_range(problems, m, "desired_course"):
+                if (self.course_tolerance is not None and
+                        ts.heading_delta(m.desired_course, course) > self.course_tolerance):
+                    problems.append(f"desired_course={m.desired_course:.0f} actual={course:.0f}")
+                if (self.expected_course is not None and
+                        ts.heading_delta(m.desired_course, self.expected_course) > self.heading_tolerance):
+                    problems.append(f"desired_course={m.desired_course:.0f} want {self.expected_course}")
+
+        if self.check_nan(problems, m, ["desired_heading"], NCO2.HEADING in controlled) and NCO2.HEADING in controlled:
+            if self.check_angle_range(problems, m, "desired_heading"):
+                if ts.heading_delta(m.desired_heading, vfr_hud.heading) > self.heading_tolerance:
+                    problems.append(f"desired_heading={m.desired_heading:.0f} actual={vfr_hud.heading}")
+                if (self.expected_heading is not None and
+                        ts.heading_delta(m.desired_heading, self.expected_heading) > self.heading_tolerance):
+                    problems.append(f"desired_heading={m.desired_heading:.0f} want {self.expected_heading}")
+
+        if (self.check_nan(problems, m, ["desired_altitude", "altitude_error"], NCO2.ALTITUDE in controlled) and
+                NCO2.ALTITUDE in controlled):
+            # ArduPilot reports altitude AMSL, including when following
+            # terrain
+            if m.altitude_frame != mavutil.mavlink.MAV_FRAME_GLOBAL:
+                problems.append(f"altitude_frame={m.altitude_frame} want MAV_FRAME_GLOBAL")
+            # desired_altitude is the AMSL altitude altitude_error is measured against
+            want = gpi.alt * 0.001 + m.altitude_error
+            if abs(m.desired_altitude - want) > 1:
+                problems.append(f"desired_altitude={m.desired_altitude:.2f} AMSL+altitude_error={want:.2f}")
+            if self.expected_height_above_terrain is not None:
+                # the terrain's AMSL height under the vehicle
+                terrain = gpi.alt * 0.001 - ts.assert_receive_message('TERRAIN_REPORT', timeout=10).current_height
+                height = m.desired_altitude - terrain
+                if abs(height - self.expected_height_above_terrain) > 5:
+                    problems.append(f"desired_altitude={m.desired_altitude:.2f} is {height:.2f}m above terrain, "
+                                    f"want {self.expected_height_above_terrain}")
+
+        # the vehicles in these tests always know their speed, so
+        # speed_error is never NaN while speed is set
+        if (self.check_nan(problems, m, ["desired_speed", "speed_error"], NCO2.SPEED in controlled) and
+                NCO2.SPEED in controlled):
+            if m.speed_type != self.speed_type:
+                problems.append(f"speed_type={m.speed_type} want {self.speed_type}")
+            if self.speed_type == mavutil.mavlink.NAV_CONTROLLER_SPEED_TYPE_GROUNDSPEED:
+                actual = vfr_hud.groundspeed
+                if m.desired_speed < 0:
+                    # reversing: the speed along the heading, negative
+                    # when moving backwards
+                    heading = math.radians(vfr_hud.heading)
+                    actual = (gpi.vx * math.cos(heading) + gpi.vy * math.sin(heading)) * 0.01
+            else:
+                actual = vfr_hud.airspeed
+            # speed_tolerance=None: the vehicle cannot achieve its speed setpoint
+            if self.speed_tolerance is not None and abs(m.desired_speed - actual) > self.speed_tolerance:
+                problems.append(f"desired_speed={m.desired_speed:.2f} actual={actual:.2f}")
+            if self.expected_speed is not None and abs(m.desired_speed - self.expected_speed) > 1:
+                problems.append(f"desired_speed={m.desired_speed:.2f} want {self.expected_speed}")
+            # the setpoint minus the vehicle's own estimate of the
+            # speed, which VFR_HUD carries too
+            want = m.desired_speed - actual
+            if not abs(m.speed_error - want) <= 1.5:
+                problems.append(f"speed_error={m.speed_error:.2f} speed-actual={want:.2f}")
+
+        if self.attitude is not None:
+            if self.check_nan(problems, m, ["desired_roll", "desired_pitch"], self.attitude) and self.attitude:
+                # the desired attitude, which the vehicle should be near
+                att = ts.assert_receive_message('ATTITUDE', timeout=10)
+                for (field, actual) in (("desired_roll", math.degrees(att.roll)), ("desired_pitch", math.degrees(att.pitch))):
+                    if abs(getattr(m, field) - actual) > 15:
+                        problems.append(f"{field}={getattr(m, field):.1f} actual={actual:.1f}")
+
+        # the vehicle streams NAV_CONTROLLER_OUTPUT just before
+        # NAV_CONTROLLER_OUTPUT_V2, so the latest one describes the same
+        # moment
+        legacy = None
+        if self.target or self.xtrack:
+            legacy = self.legacy
+            if legacy is None:
+                problems.append("no NAV_CONTROLLER_OUTPUT before NAV_CONTROLLER_OUTPUT_V2")
+                return (m, problems)
+
+        if self.target is not None:
+            if (self.check_nan(problems, m, ["target_bearing", "target_distance"], self.target) and
+                    self.target and self.check_angle_range(problems, m, "target_bearing")):
+                if ts.heading_delta(m.target_bearing, legacy.target_bearing % 360) > 5:
+                    problems.append(f"target_bearing={m.target_bearing:.0f} legacy={legacy.target_bearing}")
+                if abs(m.target_distance - legacy.wp_dist) > 2 + 0.02 * legacy.wp_dist:
+                    problems.append(f"target_distance={m.target_distance:.1f} legacy wp_dist={legacy.wp_dist}")
+
+        if self.xtrack is not None:
+            if self.check_nan(problems, m, ["xtrack_error"], bool(self.xtrack)) and self.xtrack:
+                if self.xtrack == "magnitude":
+                    want = abs(legacy.xtrack_error)
+                    got = abs(m.xtrack_error)
+                else:
+                    want = -legacy.xtrack_error
+                    got = m.xtrack_error
+                if abs(got - want) > 2:
+                    problems.append(f"xtrack_error={m.xtrack_error:.2f} legacy={legacy.xtrack_error:.2f}")
+
+        return (m, problems)
+
+    def validate_value(self, value):
+        (m, problems) = value
+        return len(problems) == 0
+
+    def success_text(self):
+        return "NAV_CONTROLLER_OUTPUT_V2 setpoints as expected"
+
+    def timeoutexception(self):
+        return AutoTestTimeoutException("NAV_CONTROLLER_OUTPUT_V2 setpoints not as expected")
+
+    def progress_text(self, value):
+        (m, problems) = value
+        if problems:
+            return ' '.join(problems)
+        return f"{self.controlled!r} OK"
+
+    def print_failure_text(self, now, value):
+        (m, problems) = value
+        self.progress(f"Last NAV_CONTROLLER_OUTPUT_V2: {m}")
+
+
 class MSP_Generic(Telem):
     def __init__(self, destination_address):
         super(MSP_Generic, self).__init__(destination_address)
@@ -8825,6 +9041,12 @@ class TestSuite(abc.ABC):
     def heading_delta(self, heading1, heading2):
         '''return angle between two 0-360 headings'''
         return math.fabs((heading1 - heading2 + 180) % 360 - 180)
+
+    def wait_nav_controller_output_v2(self, controlled, **kwargs):
+        '''wait for NAV_CONTROLLER_OUTPUT_V2 to control exactly the
+        setpoints in controlled (an NCO2), each matching what the
+        vehicle is doing'''
+        WaitAndMaintainNavControllerOutputV2(self, controlled, **kwargs).run()
 
     def get_heading(self, timeout=1):
         '''return heading 0-359'''
