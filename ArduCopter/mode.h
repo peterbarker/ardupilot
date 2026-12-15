@@ -1147,6 +1147,18 @@ public:
     void hold_position();
     bool set_pos_NED_m(const Vector3p& pos_ned_m, bool use_yaw = false, float yaw_rad = 0.0, bool use_yaw_rate = false, float yaw_rate_rads = 0.0, bool yaw_relative = false, bool is_terrain_alt = false);
     bool set_destination(const Location& dest_loc, bool use_yaw = false, float yaw_rad = 0.0, bool use_yaw_rate = false, float yaw_rate_rads = 0.0, bool yaw_relative = false);
+
+    // fly to transit_loc, then land there
+    struct LandDestination {
+        Location transit_loc;
+        bool use_speed;
+        float speed_ms;         // horizontal
+        bool use_yaw;
+        float yaw_rad;
+        Location land_loc;      // altitude is that of the ground
+        bool have_land_alt;     // false if the altitude of the ground isn't known
+    };
+    bool set_land_destination(const LandDestination &destination);
     bool get_nav_target(NavTarget &target) const override;
     void set_accel_NED_mss(const Vector3f& accel_ned_mss, bool use_yaw = false, float yaw_rad = 0.0, bool use_yaw_rate = false, float yaw_rate_rads = 0.0, bool yaw_relative = false, bool log_request = true);
     void set_vel_NED_ms(const Vector3f& vel_ned_ms, bool use_yaw = false, float yaw_rad = 0.0, bool use_yaw_rate = false, float yaw_rate_rads = 0.0, bool yaw_relative = false, bool log_request = true);
@@ -1260,6 +1272,12 @@ private:
     SubMode guided_mode = SubMode::TakeOff;
      // used to send one time notification to ground station:
     bool send_notification;
+
+    // switch to Land if we have arrived at a destination from set_land_destination
+    void land_if_arrived();
+    bool land_on_arrival;   // true if we are flying to land_destination
+    LandDestination land_destination;
+
     static bool takeoff_complete;      // true once takeoff has completed (used to trigger retracting of landing gear)
 
     // guided mode is paused or not
@@ -1341,6 +1359,14 @@ public:
     bool controlling_position() const { return control_position; }
 
     void set_land_pause(bool new_value) { land_pause = new_value; }
+
+    // set the location being landed at, the altitude of which is that of
+    // the ground. This must be called after entering the mode
+    void set_land_loc(const Location &loc) { land_loc = loc; have_land_loc = true; }
+
+    // Get height above ground, uses height above land_loc if available
+    float get_alt_above_ground_m() const override;
+
     bool use_pilot_yaw() const override;
 
     // parameter accessors
@@ -1365,6 +1391,9 @@ private:
     void nogps_run();
 
     bool control_position; // true if we are using an external reference to control position
+
+    Location land_loc;      // location from set_land_loc
+    bool have_land_loc;     // true if land_loc is valid
 
     // parameters
     AP_Float land_speed_ms;

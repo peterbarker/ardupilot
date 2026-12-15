@@ -40,6 +40,7 @@ bool ModeGuided::init(bool ignore_checks)
     guided_vel_target_ned_ms.zero();
     guided_accel_target_ned_mss.zero();
     send_notification = false;
+    land_on_arrival = false;
 
     // clear pause state when entering guided mode
     _paused = false;
@@ -84,11 +85,13 @@ void ModeGuided::run()
             send_notification = false;
             gcs().send_mission_item_reached_message(0);
         }
+        land_if_arrived();
         break;
 
     case SubMode::Pos:
         // run position controller
         pos_control_run();
+        land_if_arrived();
         break;
 
     case SubMode::Accel:
@@ -108,6 +111,68 @@ void ModeGuided::run()
         break;
     }
  }
+
+// fly to a destination and land there. Setting any other target
+// cancels the landing
+// returns false if the destination could not be set
+bool ModeGuided::set_land_destination(const LandDestination &destination)
+{
+    if (!set_destination(destination.transit_loc)) {
+        return false;
+    }
+
+    if (destination.use_speed) {
+        if (guided_mode == SubMode::WP) {
+            wp_nav->set_speed_NE_ms(destination.speed_ms);
+        } else {
+            set_speed_NE_ms(destination.speed_ms);
+        }
+    }
+
+    if (destination.use_yaw) {
+        // a fixed yaw is held until told otherwise, unlike that from
+        // set_destination
+        auto_yaw.set_fixed_yaw_rad(wrap_2PI(destination.yaw_rad), 0.0f, 0, false);
+    }
+
+    land_destination = destination;
+    land_on_arrival = true;
+
+    return true;
+}
+
+// switch to Land if we have arrived at a destination from set_land_destination
+void ModeGuided::land_if_arrived()
+{
+    if (!land_on_arrival) {
+        return;
+    }
+
+    if (guided_mode == SubMode::WP) {
+        if (!wp_nav->reached_wp_destination()) {
+            return;
+        }
+    } else {
+        // the position controller must have finished moving its target,
+        // and the vehicle be close to it
+        if (wp_distance_m() > 1.0f ||
+            pos_control->get_vel_desired_NED_ms().xy().length() > 0.1f) {
+            return;
+        }
+    }
+
+    if (land_destination.use_yaw && !auto_yaw.reached_fixed_yaw_target()) {
+        return;
+    }
+
+    land_on_arrival = false;
+    if (!copter.set_mode(Mode::Number::LAND, ModeReason::GUIDED_REACHED_LAND_DESTINATION)) {
+        return;
+    }
+    if (land_destination.have_land_alt) {
+        copter.mode_land.set_land_loc(land_destination.land_loc);
+    }
+}
 
 // returns true if the Guided-mode-option is set (see GUID_OPTIONS)
 bool ModeGuided::option_is_enabled(Option option) const
@@ -394,6 +459,7 @@ bool ModeGuided::set_pos_NED_m(const Vector3p& pos_ned_m, bool use_yaw, float ya
         copter.Log_Write_Guided_Position_Target(guided_mode, pos_ned_m, is_terrain_alt, Vector3f(), Vector3f());
 #endif
         send_notification = true;
+        land_on_arrival = false;
         return true;
     }
 
@@ -437,6 +503,7 @@ bool ModeGuided::set_pos_NED_m(const Vector3p& pos_ned_m, bool use_yaw, float ya
 #endif
 
     send_notification = true;
+    land_on_arrival = false;
 
     return true;
 }
@@ -559,6 +626,7 @@ bool ModeGuided::set_destination(const Location& dest_loc, bool use_yaw, float y
 #endif
 
         send_notification = true;
+        land_on_arrival = false;
         return true;
     }
 
@@ -608,6 +676,7 @@ bool ModeGuided::set_destination(const Location& dest_loc, bool use_yaw, float y
 #endif
 
     send_notification = true;
+    land_on_arrival = false;
 
     return true;
 }

@@ -495,6 +495,62 @@ MAV_RESULT GCS_MAVLINK_Copter::handle_command_int_do_reposition(const mavlink_co
 #endif
 }
 
+// flies to the requested location in Guided, then lands there
+MAV_RESULT GCS_MAVLINK_Copter::handle_MAV_CMD_DO_VTOL_LAND(const mavlink_command_int_t &packet)
+{
+#if MODE_GUIDED_ENABLED
+    VTOLLandRequest request;
+    const MAV_RESULT request_result = vtol_land_request_from_command_int(packet, request);
+    if (request_result != MAV_RESULT_ACCEPTED) {
+        return request_result;
+    }
+
+    if (!copter.motors->armed() || copter.ap.land_complete) {
+        return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
+
+    if (!request.have_transit_alt) {
+        // stay at the current altitude until above the landing location
+        request.transit_loc.copy_alt_from(copter.current_loc);
+    }
+    if (request.have_land_alt) {
+        ftype height_m;
+        if (!request.transit_loc.get_height_above(request.land_loc, height_m) || !is_positive(height_m)) {
+            return MAV_RESULT_DENIED;
+        }
+    }
+
+    const ModeGuided::LandDestination destination {
+        transit_loc : request.transit_loc,
+        use_speed : request.have_speed,
+        speed_ms : request.speed_ms,
+        use_yaw : request.have_yaw,
+        yaw_rad : radians(request.yaw_deg),
+        land_loc : request.land_loc,
+        have_land_alt : request.have_land_alt,
+    };
+
+    // we need to do this first, as we don't want to change the flight mode unless we can also set the target
+    if (!copter.mode_guided.set_land_destination(destination)) {
+        return MAV_RESULT_FAILED;
+    }
+
+    if (copter.flightmode != &copter.mode_guided) {
+        if (!copter.set_mode(Mode::Number::GUIDED, ModeReason::GCS_COMMAND)) {
+            return MAV_RESULT_FAILED;
+        }
+        // entering Guided discards its target, so load it again
+        if (!copter.mode_guided.set_land_destination(destination)) {
+            return MAV_RESULT_FAILED;
+        }
+    }
+
+    return MAV_RESULT_ACCEPTED;
+#else
+    return MAV_RESULT_UNSUPPORTED;
+#endif
+}
+
 // handles Copter specific COMMAND_INT commands, passing the rest on
 MAV_RESULT GCS_MAVLINK_Copter::handle_command_int_packet(const mavlink_command_int_t &packet, const mavlink_message_t &msg)
 {
@@ -508,6 +564,9 @@ MAV_RESULT GCS_MAVLINK_Copter::handle_command_int_packet(const mavlink_command_i
 
     case MAV_CMD_DO_REPOSITION:
         return handle_command_int_do_reposition(packet);
+
+    case MAV_CMD_DO_VTOL_LAND:
+        return handle_MAV_CMD_DO_VTOL_LAND(packet);
 
     // pause or resume an auto mission
     case MAV_CMD_DO_PAUSE_CONTINUE:

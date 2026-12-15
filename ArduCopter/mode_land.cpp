@@ -84,6 +84,7 @@ bool ModeLand::init(bool ignore_checks)
 
     land_start_time = millis();
     land_pause = false;
+    have_land_loc = false;
 
     // reset flag indicating if pilot has applied roll or pitch inputs during landing
     copter.ap.land_repo_active = false;
@@ -190,6 +191,22 @@ void ModeLand::nogps_run()
 
     // call attitude controller
     attitude_control->input_euler_angle_roll_pitch_euler_rate_yaw_rad(target_roll_rad, target_pitch_rad, auto_yaw.get_heading().yaw_rate_rads);
+}
+
+// get a height above ground estimate for landing
+float ModeLand::get_alt_above_ground_m() const
+{
+    // rangefinder takes priority
+    float alt_above_ground_m;
+    if (have_land_loc && !copter.get_rangefinder_height_interpolated_m(alt_above_ground_m)) {
+        ftype dist_m;
+        if (copter.current_loc.get_height_above(land_loc, dist_m)) {
+            return dist_m;
+        }
+    }
+
+    // use default method
+    return Mode::get_alt_above_ground_m();
 }
 
 // do_not_use_GPS - forces land-mode to not use the GPS but instead rely on pilot input for roll and pitch

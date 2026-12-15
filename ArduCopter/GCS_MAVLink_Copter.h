@@ -59,6 +59,9 @@ protected:
     // flies to the requested location in Guided, switching to Guided if the change mode flag is set
     MAV_RESULT handle_command_int_do_reposition(const mavlink_command_int_t &packet);
 
+    // flies to the requested location in Guided, then lands there
+    MAV_RESULT handle_MAV_CMD_DO_VTOL_LAND(const mavlink_command_int_t &packet);
+
     // pauses or resumes the current flight mode
     MAV_RESULT handle_command_pause_continue(const mavlink_command_int_t &packet);
 
