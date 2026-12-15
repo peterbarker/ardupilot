@@ -3720,7 +3720,7 @@ bool QuadPlane::verify_vtol_land(void)
             plane.set_next_WP(plane.mission.get_current_nav_cmd().content.location);
         } else {
             plane.set_next_WP(plane.next_WP_loc);
-            plane.next_WP_loc.copy_alt_from(ahrs.get_home());
+            plane.mode_qrtl.copy_land_alt_to(plane.next_WP_loc);
         }
     }
 

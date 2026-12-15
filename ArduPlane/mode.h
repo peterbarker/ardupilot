@@ -869,9 +869,24 @@ public:
 
     float get_VTOL_return_radius() const;
 
+    // return to land_loc rather than to home or a rally point, the next
+    // time (only) this mode is entered
+    //  return_alt_m: altitude above home to return at, used in place of Q_RTL_ALT
+    //  have_land_alt: true if the altitude of land_loc is that of the ground,
+    //                 home's altitude is used if it is false
+    void set_next_destination(const Location &land_loc, bool have_land_alt, float return_alt_m);
+    void clear_next_destination() { next_destination_set = false; }
+
+    // true if returning to somewhere from set_next_destination
+    bool have_destination() const { return land_destination.valid; }
+
+    // set the altitude of loc to that of the ground where we are landing
+    void copy_land_alt_to(Location &loc) const;
+
 protected:
 
     bool _enter() override;
+    void _exit() override { land_destination.valid = false; }
     bool _pre_arm_checks(size_t buflen, char *buffer) const override { return false; }
 
 private:
@@ -894,6 +909,23 @@ private:
         float alt_delta_m;  // height above the QRTL destination altitude
         float dist_m;       // distance to the QRTL destination
     } approach_start;
+
+    // place to land instead of home or a rally point
+    struct Destination {
+        bool valid;
+        Location land_loc;
+        bool have_land_alt;
+        float return_alt_m; // above home
+    };
+    Destination land_destination;   // in use since the mode was entered
+    Destination next_destination;   // to be used when the mode is next entered
+    bool next_destination_set;
+
+    // altitude above home to return at
+    float get_return_alt_m() const;
+
+    // where to return to, with the altitude supplied if it isn't a rally point
+    Location get_return_location(int32_t alt_abs_cm) const;
 };
 
 class ModeQAcro : public Mode

@@ -254,6 +254,13 @@ bool Plane::set_mode(Mode &new_mode, const ModeReason reason)
         if ((reason != control_mode_reason) && (reason != ModeReason::INITIALISED)) {
             AP_Notify::events.user_mode_change = 1;
         }
+#if HAL_QUADPLANE_ENABLED
+        if (&new_mode == &mode_qrtl && mode_qrtl.have_destination() &&
+            (reason == ModeReason::RC_COMMAND || reason == ModeReason::GCS_COMMAND)) {
+            // on the way to land somewhere else, but the user has now asked for a QRTL
+            return mode_qrtl.enter();
+        }
+#endif
         return true;
     }
 

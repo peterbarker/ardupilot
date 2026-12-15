@@ -349,12 +349,19 @@ bool Plane::verify_command(const AP_Mission::Mission_Command& cmd)        // Ret
 //  Nav (Must) commands
 /********************************************************************************/
 
+// return to the best of home and the rally points
 void Plane::do_RTL(int32_t rtl_altitude_AMSL_cm)
+{
+    do_RTL(calc_best_rally_or_home_location(current_loc, rtl_altitude_AMSL_cm));
+}
+
+// return to a destination, at its altitude
+void Plane::do_RTL(const Location &destination)
 {
     auto_state.next_wp_crosstrack = false;
     auto_state.crosstrack = false;
     prev_WP_loc = current_loc;
-    next_WP_loc = calc_best_rally_or_home_location(current_loc, rtl_altitude_AMSL_cm);
+    next_WP_loc = destination;
 
     fix_terrain_WP(next_WP_loc, __AP_LINE__);
 

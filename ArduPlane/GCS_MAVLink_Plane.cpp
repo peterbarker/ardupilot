@@ -526,7 +526,7 @@ bool Plane::set_home_to_current_location(bool _lock)
     }
     if ((control_mode == &mode_rtl)
 #if HAL_QUADPLANE_ENABLED
-            || (control_mode == &mode_qrtl)
+            || (control_mode == &mode_qrtl && !mode_qrtl.have_destination())
 #endif
                                                         ) {
         // if in RTL head to the updated home location
@@ -541,7 +541,7 @@ bool Plane::set_home(const Location& loc, bool _lock)
     }
     if ((control_mode == &mode_rtl)
 #if HAL_QUADPLANE_ENABLED
-            || (control_mode == &mode_qrtl)
+            || (control_mode == &mode_qrtl && !mode_qrtl.have_destination())
 #endif
                                                         ) {
         // if in RTL head to the updated home location
@@ -606,6 +606,78 @@ MAV_RESULT GCS_MAVLINK_Plane::handle_command_int_do_reposition(const mavlink_com
     }
     return MAV_RESULT_FAILED;
 }
+
+#if HAL_QUADPLANE_ENABLED
+// returns to the requested location in QRTL and lands there
+MAV_RESULT GCS_MAVLINK_Plane::handle_MAV_CMD_DO_VTOL_LAND(const mavlink_command_int_t &packet)
+{
+    if (!plane.quadplane.available()) {
+        return MAV_RESULT_UNSUPPORTED;
+    }
+
+    VTOLLandRequest request;
+    const MAV_RESULT request_result = vtol_land_request_from_command_int(packet, request);
+    if (request_result != MAV_RESULT_ACCEPTED) {
+        return request_result;
+    }
+
+    if (request.have_speed || request.have_yaw) {
+        // QRTL uses its own speeds, and may weathervane
+        return MAV_RESULT_DENIED;
+    }
+
+    if (!plane.arming.is_armed() || !plane.is_flying()) {
+        return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
+
+    // work out the altitude above home to return at
+    float land_alt_m = 0;
+    if (request.have_land_alt && !request.land_loc.get_alt_m(Location::AltFrame::ABOVE_HOME, land_alt_m)) {
+        return MAV_RESULT_DENIED;
+    }
+    float return_alt_m;
+    if (request.have_transit_alt) {
+        if (!request.transit_loc.get_alt_m(Location::AltFrame::ABOVE_HOME, return_alt_m)) {
+            return MAV_RESULT_DENIED;
+        }
+        if (return_alt_m <= land_alt_m) {
+            return MAV_RESULT_DENIED;
+        }
+    } else {
+        // as high above the higher of home and the landing location as
+        // QRTL would be above home
+        return_alt_m = plane.quadplane.qrtl_alt_m + MAX(land_alt_m, 0);
+    }
+    request.transit_loc.set_alt_m(return_alt_m, Location::AltFrame::ABOVE_HOME);
+
+#if AP_FENCE_ENABLED
+    // reject destination if outside the fence
+    if (!plane.fence.check_location_within_fence(request.transit_loc)) {
+        LOGGER_WRITE_ERROR(LogErrorSubsystem::NAVIGATION, LogErrorCode::DEST_OUTSIDE_FENCE);
+        return MAV_RESULT_FAILED;
+    }
+#endif
+
+    plane.mode_qrtl.set_next_destination(request.land_loc, request.have_land_alt, return_alt_m);
+
+    if (plane.control_mode == &plane.mode_qrtl) {
+        // set_mode does not enter a mode we are already in
+        if (!plane.control_mode->enter()) {
+            return MAV_RESULT_FAILED;
+        }
+    } else if (!plane.set_mode(plane.mode_qrtl, ModeReason::GCS_COMMAND)) {
+        plane.mode_qrtl.clear_next_destination();
+        return MAV_RESULT_FAILED;
+    }
+
+    if (plane.control_mode != &plane.mode_qrtl) {
+        // QRTL can choose to enter a different mode
+        return MAV_RESULT_FAILED;
+    }
+
+    return MAV_RESULT_ACCEPTED;
+}
+#endif  // HAL_QUADPLANE_ENABLED
 
 MAV_RESULT GCS_MAVLINK_Plane::handle_command_int_DO_CHANGE_ALTITUDE(const mavlink_command_int_t &packet)
 {
@@ -733,6 +805,11 @@ MAV_RESULT GCS_MAVLINK_Plane::handle_command_int_packet(const mavlink_command_in
 
     case MAV_CMD_DO_REPOSITION:
         return handle_command_int_do_reposition(packet);
+
+#if HAL_QUADPLANE_ENABLED
+    case MAV_CMD_DO_VTOL_LAND:
+        return handle_MAV_CMD_DO_VTOL_LAND(packet);
+#endif
 
     case MAV_CMD_DO_CHANGE_ALTITUDE:
         return handle_command_int_DO_CHANGE_ALTITUDE(packet);

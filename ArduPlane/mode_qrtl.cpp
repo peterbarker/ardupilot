@@ -5,6 +5,14 @@
 
 bool ModeQRTL::_enter()
 {
+    // a destination only lasts for one entry to this mode
+    if (next_destination_set) {
+        land_destination = next_destination;
+        next_destination_set = false;
+    } else {
+        land_destination.valid = false;
+    }
+
     // treat QRTL as QLAND if we are in guided wait takeoff state, to cope
     // with failsafes during GUIDED->AUTO takeoff sequence
     if (plane.quadplane.guided_wait_takeoff_on_mode_enter) {
@@ -16,26 +24,27 @@ bool ModeQRTL::_enter()
     plane.prev_WP_loc = plane.current_loc;
 
     bool jump_to_pos1 = false;
-    int32_t RTL_alt_abs_cm = plane.home.alt + quadplane.qrtl_alt_m*100UL;
+    int32_t RTL_alt_abs_cm = plane.home.alt + get_return_alt_m()*100UL;
     if (quadplane.motors->get_desired_spool_state() == AP_Motors::DesiredSpoolState::THROTTLE_UNLIMITED) {
         // VTOL motors are active, either in VTOL flight or assisted flight
-        Location destination = plane.calc_best_rally_or_home_location(plane.current_loc, RTL_alt_abs_cm);
+        Location destination = get_return_location(RTL_alt_abs_cm);
         const float dist = plane.current_loc.get_distance(destination);
         const float radius = get_VTOL_return_radius();
 
         // Climb at least to a cone around home of height of QRTL alt and radius of radius
         // Always climb up to at least Q_RTL_ALT_MIN, constrain Q_RTL_ALT_MIN between Q_LAND_FINAL_ALT and Q_RTL_ALT
-        const float min_climb = constrain_float(quadplane.qrtl_alt_min_m, quadplane.land_final_alt_m, quadplane.qrtl_alt_m);
-        const float target_alt = MAX(quadplane.qrtl_alt_m * (dist / MAX(radius, dist)), min_climb);
-
+        const float min_climb = constrain_float(quadplane.qrtl_alt_min_m, quadplane.land_final_alt_m, get_return_alt_m());
+        // The ground can be higher than home at a destination we have been given, so always climb to the full altitude for those
+        const float target_alt = land_destination.valid ? get_return_alt_m() : MAX(get_return_alt_m() * (dist / MAX(radius, dist)), min_climb);
 
 #if AP_TERRAIN_AVAILABLE
-        const bool use_terrain = plane.terrain_enabled_in_mode(mode_number());
+        const bool use_terrain = !land_destination.valid && plane.terrain_enabled_in_mode(mode_number());
 #else
         const bool use_terrain = false;
 #endif
 
-        const float dist_to_climb = target_alt - plane.relative_ground_altitude(RangeFinderUse::CLIMB, use_terrain);
+        const float current_alt = land_destination.valid ? plane.relative_altitude : plane.relative_ground_altitude(RangeFinderUse::CLIMB, use_terrain);
+        const float dist_to_climb = target_alt - current_alt;
         if (is_positive(dist_to_climb)) {
             // climb before returning, only next waypoint altitude is used
             submode = SubMode::climb;
@@ -63,7 +72,7 @@ bool ModeQRTL::_enter()
     }
 
     // use do_RTL() to setup next_WP_loc
-    plane.do_RTL(RTL_alt_abs_cm);
+    plane.do_RTL(get_return_location(RTL_alt_abs_cm));
     quadplane.poscontrol_init_approach(jump_to_pos1);
 
     ftype current_loc_height_above_next_loc;
@@ -74,6 +83,39 @@ bool ModeQRTL::_enter()
     // default back to old method
     poscontrol.slow_descent = (plane.current_loc.alt > plane.next_WP_loc.alt);
     return true;
+}
+
+// return to land_loc, the next time (only) this mode is entered
+void ModeQRTL::set_next_destination(const Location &land_loc, bool have_land_alt, float return_alt_m)
+{
+    next_destination.valid = true;
+    next_destination.land_loc = land_loc;
+    next_destination.have_land_alt = have_land_alt;
+    next_destination.return_alt_m = return_alt_m;
+    next_destination_set = true;
+}
+
+// altitude above home to return at
+float ModeQRTL::get_return_alt_m() const
+{
+    return land_destination.valid ? land_destination.return_alt_m : quadplane.qrtl_alt_m.get();
+}
+
+// where to return to, with the altitude supplied if it isn't a rally point
+Location ModeQRTL::get_return_location(int32_t alt_abs_cm) const
+{
+    if (!land_destination.valid) {
+        return plane.calc_best_rally_or_home_location(plane.current_loc, alt_abs_cm);
+    }
+    Location ret = land_destination.land_loc;
+    ret.set_alt_cm(alt_abs_cm, Location::AltFrame::ABSOLUTE);
+    return ret;
+}
+
+// set the altitude of loc to that of the ground where we are landing
+void ModeQRTL::copy_land_alt_to(Location &loc) const
+{
+    loc.copy_alt_from((land_destination.valid && land_destination.have_land_alt) ? land_destination.land_loc : plane.home);
 }
 
 void ModeQRTL::update()
@@ -130,8 +172,8 @@ void ModeQRTL::run()
                 submode = SubMode::RTL;
                 plane.prev_WP_loc = plane.current_loc;
 
-                int32_t RTL_alt_abs_cm = plane.home.alt + quadplane.qrtl_alt_m*100UL;
-                Location destination = plane.calc_best_rally_or_home_location(plane.current_loc, RTL_alt_abs_cm);
+                int32_t RTL_alt_abs_cm = plane.home.alt + get_return_alt_m()*100UL;
+                Location destination = get_return_location(RTL_alt_abs_cm);
                 const float dist = plane.current_loc.get_distance(destination);
                 const float radius = get_VTOL_return_radius();
 
@@ -145,7 +187,7 @@ void ModeQRTL::run()
                     gcs().send_text(MAV_SEVERITY_INFO,"VTOL position1 d=%.1f r=%.1f", dist, radius);
                 }
 
-                plane.do_RTL(RTL_alt_abs_cm);
+                plane.do_RTL(get_return_location(RTL_alt_abs_cm));
                 quadplane.poscontrol_init_approach(jump_to_pos1);
 
                 if (plane.current_loc.get_height_above(plane.next_WP_loc, alt_diff)) {
@@ -161,8 +203,8 @@ void ModeQRTL::run()
         case SubMode::RTL: {
             quadplane.vtol_position_controller();
             if (poscontrol.get_state() > QuadPlane::QPOS_POSITION2) {
-                // change target altitude to home alt
-                plane.next_WP_loc.copy_alt_from(plane.home);
+                // change target altitude to that of the ground
+                copy_land_alt_to(plane.next_WP_loc);
             }
             if (poscontrol.get_state() >= QuadPlane::QPOS_POSITION2) {
                 // start landing logic
@@ -244,7 +286,7 @@ void ModeQRTL::update_target_altitude()
       giving time to lose speed before we transition
      */
     const float radius = MAX(fabsf(float(plane.aparm.loiter_radius)), fabsf(float(plane.g.rtl_radius)));
-    const float rtl_alt_delta = MAX(0, plane.g.RTL_altitude - plane.quadplane.qrtl_alt_m);
+    const float rtl_alt_delta = MAX(0, plane.g.RTL_altitude - get_return_alt_m());
     const float sink_time = rtl_alt_delta / MAX(0.6*plane.TECS_controller.get_max_sinkrate(), 1);
     const float sink_dist = plane.aparm.airspeed_cruise * sink_time;
     const float dist = plane.auto_state.wp_distance;
