@@ -5343,6 +5343,47 @@ MAV_RESULT GCS_MAVLINK::location_from_command_int(const mavlink_command_int_t &i
     return MAV_RESULT_ACCEPTED;
 }
 
+MAV_RESULT GCS_MAVLINK::vtol_land_request_from_command_int(const mavlink_command_int_t &in, VTOLLandRequest &out)
+{
+    // both altitudes are optional
+    mavlink_command_int_t loc = in;
+    out.have_land_alt = !isnan(in.z);
+    if (!out.have_land_alt) {
+        loc.z = 0;
+    }
+    const MAV_RESULT land_result = location_from_command_int(loc, out.land_loc);
+    if (land_result != MAV_RESULT_ACCEPTED) {
+        return land_result;
+    }
+
+    out.have_transit_alt = !isnan(in.param3);
+    loc.z = out.have_transit_alt ? in.param3 : 0;
+    const MAV_RESULT transit_result = location_from_command_int(loc, out.transit_loc);
+    if (transit_result != MAV_RESULT_ACCEPTED) {
+        return transit_result;
+    }
+
+    // zero lat/lon is not a shorthand for "here"; there are other ways
+    // to ask a vehicle to land where it is
+    if (in.x == 0 && in.y == 0) {
+        return MAV_RESULT_DENIED;
+    }
+
+    out.have_speed = !isnan(in.param1);
+    if (out.have_speed && (!is_positive(in.param1) || isinf(in.param1))) {
+        return MAV_RESULT_DENIED;
+    }
+    out.speed_ms = out.have_speed ? in.param1 : 0;
+
+    if (isinf(in.param4)) {
+        return MAV_RESULT_DENIED;
+    }
+    out.have_yaw = !isnan(in.param4);
+    out.yaw_deg = out.have_yaw ? in.param4 : 0;
+
+    return MAV_RESULT_ACCEPTED;
+}
+
 bool GCS_MAVLINK::command_long_stores_location(const MAV_CMD command)
 {
     switch(command) {
@@ -5354,6 +5395,7 @@ bool GCS_MAVLINK::command_long_stores_location(const MAV_CMD command)
     // case MAV_CMD_NAV_TAKEOFF:  // technically yes, but we don't do lat/lng
     // case MAV_CMD_NAV_VTOL_TAKEOFF:
     case MAV_CMD_DO_REPOSITION:
+    case MAV_CMD_DO_VTOL_LAND:
     case MAV_CMD_EXTERNAL_POSITION_ESTIMATE:
     case MAV_CMD_DO_SET_GLOBAL_ORIGIN:
         return true;

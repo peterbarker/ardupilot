@@ -860,6 +860,21 @@ protected:
     // otherwise invalid:
     MAV_RESULT location_from_command_int(const mavlink_command_int_t &in, Location &out);
 
+    // the contents of a MAV_CMD_DO_VTOL_LAND
+    struct VTOLLandRequest {
+        bool have_speed;
+        float speed_ms;         // ground speed on the way to the location
+        bool have_yaw;
+        float yaw_deg;
+        Location land_loc;      // altitude is only valid if have_land_alt is true
+        bool have_land_alt;
+        Location transit_loc;   // altitude is only valid if have_transit_alt is true
+        bool have_transit_alt;
+    };
+    // extract a VTOLLandRequest from a MAV_CMD_DO_VTOL_LAND. Returns the
+    // same results as location_from_command_int
+    MAV_RESULT vtol_land_request_from_command_int(const mavlink_command_int_t &in, VTOLLandRequest &out);
+
 private:
 
     // define the two objects used for parsing incoming messages:
