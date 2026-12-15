@@ -2746,6 +2746,94 @@ class AutoTestQuadPlane(vehicle_test_suite.TestSuite):
         # reboot SITL
         self.reboot_sitl(force=True)
 
+    def MAV_CMD_DO_VTOL_LAND(self):
+        '''fly to a location and land there using MAV_CMD_DO_VTOL_LAND'''
+        rejected = mavutil.mavlink.MAV_RESULT_TEMPORARILY_REJECTED
+        denied = mavutil.mavlink.MAV_RESULT_DENIED
+
+        self.wait_ready_to_arm()
+        home = self.home_position_as_location()
+
+        self.progress("Not flying")
+        self.do_vtol_land(self.offset_location_ne(home, 60, 30), want_result=rejected)
+
+        self.start_subtest("Short hop, under VTOL power")
+        self.takeoff(20, 'QLOITER')
+        dest = self.offset_location_ne(home, 60, 30)
+        self.progress("A frame which can't be used")
+        self.run_cmd_int(
+            mavutil.mavlink.MAV_CMD_DO_VTOL_LAND,
+            p5=50000,  # 5m in a local frame
+            p6=50000,
+            p7=-10,
+            frame=mavutil.mavlink.MAV_FRAME_LOCAL_NED,
+            want_result=mavutil.mavlink.MAV_RESULT_COMMAND_UNSUPPORTED_MAV_FRAME,
+        )
+        self.progress("Things QRTL can't do")
+        self.do_vtol_land(dest, yaw=90, want_result=denied)
+        self.do_vtol_land(dest, speed=10, want_result=denied)
+        self.do_vtol_land(dest, transit_alt=10, land_alt=12, want_result=denied)
+        self.assert_mode_is('QLOITER')
+        self.context_push()
+        self.context_collect('STATUSTEXT')
+        self.do_vtol_land(dest, transit_alt=25, land_alt=10)
+        self.wait_mode('QRTL')
+        self.wait_altitude(23, 27, relative=True, timeout=60)
+        # Q_LAND_FINAL_ALT above the landing altitude, not above home
+        self.wait_statustext('Land final started', check_context=True, timeout=120)
+        self.assert_altitude(10 + self.get_parameter('Q_LAND_FINAL_ALT'), accuracy=2, relative=True)
+        self.wait_disarmed(timeout=180)
+        self.assert_distance(self.get_location(), dest, 0, 5)
+        self.context_pop()
+
+        self.start_subtest("From forward flight")
+        self.set_rc(3, 1000)
+        self.takeoff(40, 'QLOITER')
+        self.change_mode('CRUISE')
+        self.set_rc(3, 1700)
+        self.wait_distance_to_home(800, 2000, timeout=120)
+        home = self.home_position_as_location()
+        dest = self.offset_location_ne(home, 300, 500)
+        self.do_vtol_land(dest)
+        self.wait_mode('QRTL')
+        self.delay_sim_time(5, reason='vehicle to get under way')
+        self.progress("Moving home does not change where we land")
+        new_home = self.offset_location_ne(home, -100, -100)
+        self.run_cmd_int(
+            mavutil.mavlink.MAV_CMD_DO_SET_HOME,
+            p5=int(new_home.lat * 1e7),
+            p6=int(new_home.lng * 1e7),
+            p7=home.get_alt_m(AltFrame.ABSOLUTE),
+            frame=mavutil.mavlink.MAV_FRAME_GLOBAL,
+        )
+        self.wait_disarmed(timeout=300)
+        self.assert_distance(self.get_location(), dest, 0, 5)
+
+        self.start_subtest("The destination is forgotten on leaving the mode")
+        self.set_rc(3, 1000)
+        self.takeoff(20, 'QLOITER')
+        self.do_vtol_land(self.offset_location_ne(self.get_location(), 300, 0))
+        self.wait_mode('QRTL')
+        self.delay_sim_time(5, reason='vehicle to get under way')
+        self.change_mode('QLOITER')
+        self.change_mode('QRTL')
+        self.wait_disarmed(timeout=300)
+        self.assert_distance(self.get_location(), self.home_position_as_location(), 0, 5)
+
+        self.start_subtest("A QRTL while on the way returns home")
+        self.set_rc(3, 1000)
+        self.takeoff(20, 'QLOITER')
+        self.do_vtol_land(self.offset_location_ne(self.get_location(), 300, 0))
+        self.wait_mode('QRTL')
+        self.delay_sim_time(5, reason='vehicle to get under way')
+        self.run_cmd(
+            mavutil.mavlink.MAV_CMD_DO_SET_MODE,
+            p1=mavutil.mavlink.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
+            p2=self.get_mode_from_mode_mapping('QRTL'),
+        )
+        self.wait_disarmed(timeout=300)
+        self.assert_distance(self.get_location(), self.home_position_as_location(), 0, 5)
+
     def RTL_AUTOLAND_1(self):
         '''test behaviour when RTL_AUTOLAND==1'''
 
@@ -5137,6 +5225,7 @@ class AutoTestQuadPlane(vehicle_test_suite.TestSuite):
             self.mission_MAV_CMD_DO_VTOL_TRANSITION,
             self.mavlink_MAV_CMD_DO_VTOL_TRANSITION,
             self.MAV_CMD_NAV_TAKEOFF,
+            self.MAV_CMD_DO_VTOL_LAND,
             self.Q_GUIDED_MODE,
             self.DCMClimbRate,
             self.RTLPauseTime,

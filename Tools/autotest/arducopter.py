@@ -23804,6 +23804,8 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
             self.RangeFinderDrivers,
             self.RichenPower,
             self.MAV_CMD_NAV_VTOL_LAND,
+            self.MAV_CMD_DO_VTOL_LAND,
+            self.MAV_CMD_DO_VTOL_LAND_LandingAltitude,
             self.FenceRelativeToHomeMinAltOriginAbove,
             self.FenceRelativeToOriginMaxAltHomeAbove,
             self.FenceRelativeToTerrainMaxAlt,
@@ -24610,6 +24612,81 @@ class AutoTestCopter(vehicle_test_suite.TestSuite):
             self.change_mode('STABILIZE')
             command(mavutil.mavlink.MAV_CMD_NAV_LAND)
             self.wait_mode('LAND')
+
+    def MAV_CMD_DO_VTOL_LAND(self):
+        '''fly to a location and land there using MAV_CMD_DO_VTOL_LAND'''
+        rejected = mavutil.mavlink.MAV_RESULT_TEMPORARILY_REJECTED
+        denied = mavutil.mavlink.MAV_RESULT_DENIED
+
+        self.wait_ready_to_arm()
+        home = self.home_position_as_location()
+        dest = self.offset_location_ne(home, 60, 30)
+
+        self.progress("Not flying")
+        self.do_vtol_land(dest, want_result=rejected)
+
+        self.progress("Needs a frame, so can't be a COMMAND_LONG")
+        self.run_cmd(
+            mavutil.mavlink.MAV_CMD_DO_VTOL_LAND,
+            p5=dest.lat,
+            p6=dest.lng,
+            want_result=mavutil.mavlink.MAV_RESULT_COMMAND_INT_ONLY,
+        )
+
+        self.takeoff(20, mode='LOITER')
+
+        self.progress("Invalid commands leave us where we are")
+        self.do_vtol_land(dest, transit_alt=10, land_alt=15, want_result=denied)
+        self.do_vtol_land(dest, land_alt=50, want_result=denied)
+        self.do_vtol_land(dest, speed=0, want_result=denied)
+        self.do_vtol_land(Location(0, 0, 0, AltFrame.ABSOLUTE), want_result=denied)
+        self.assert_mode_is('LOITER')
+
+        self.progress("Another destination cancels the landing")
+        self.do_vtol_land(dest)
+        self.wait_mode('GUIDED')
+        hover = self.offset_location_ne(home, 40, 0)
+        hover.set_alt_m(20, AltFrame.ABOVE_HOME)
+        self.send_do_reposition(hover)
+        self.wait_location(hover, accuracy=2, height_accuracy=2, minimum_duration=10, timeout=60)
+        self.assert_mode_is('GUIDED')
+
+        for guid_options in 0, 64:  # 64 is "use WPNav for position control"
+            self.start_subtest(f"Land with GUID_OPTIONS={guid_options}")
+            self.set_parameter('GUID_OPTIONS', guid_options)
+            if not self.armed():
+                self.takeoff(20, mode='LOITER')
+            self.change_mode('LOITER')
+            here = self.get_location()
+            dest = self.offset_location_ne(here, 60, 30)
+            self.do_vtol_land(dest, transit_alt=25, yaw=200, speed=4)
+            self.wait_mode('GUIDED')
+            self.wait_groundspeed(3.5, 4.5, minimum_duration=3, timeout=30)
+            self.wait_mode('LAND', timeout=60)
+            self.assert_distance(self.get_location(), dest, 0, 2)
+            self.wait_heading(200, accuracy=5)
+            self.wait_disarmed(timeout=120)
+            self.assert_distance(self.get_location(), dest, 0, 2)
+
+        self.reboot_sitl()  # unset home
+
+    def MAV_CMD_DO_VTOL_LAND_LandingAltitude(self):
+        '''check we slow down above the landing altitude from MAV_CMD_DO_VTOL_LAND'''
+        # in SITL the ground will not be where we say it is
+        self.set_parameters({
+            'LAND_SPD_HIGH_MS': 2,
+            'LAND_SPD_MS': 0.5,
+            'LAND_ALT_LOW_M': 10,
+        })
+        self.takeoff(40, mode='LOITER')
+        dest = self.offset_location_ne(self.get_location(), 20, 0)
+        self.do_vtol_land(dest, land_alt=12)
+        self.wait_mode('LAND', timeout=60)
+        self.wait_climbrate(-2.3, -1.7, timeout=30)
+        # slow below 22m, not below 10m:
+        self.wait_altitude(17, 19, relative=True, timeout=60)
+        self.wait_climbrate(-0.7, -0.3, minimum_duration=3, timeout=10)
+        self.do_RTL()
 
     def clear_roi(self):
         '''ensure three commands that clear ROI are equivalent'''
@@ -28126,6 +28203,7 @@ return update()
                       mavutil.mavlink.MAV_FRAME_BODY_FRD,
                       mavutil.mavlink.MAV_FRAME_MISSION):
             for command in (mavutil.mavlink.MAV_CMD_DO_REPOSITION,
+                            mavutil.mavlink.MAV_CMD_DO_VTOL_LAND,
                             mavutil.mavlink.MAV_CMD_DO_SET_ROI_LOCATION,
                             mavutil.mavlink.MAV_CMD_DO_SET_HOME,
                             mavutil.mavlink.MAV_CMD_DO_SET_GLOBAL_ORIGIN,

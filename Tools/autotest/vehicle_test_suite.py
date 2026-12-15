@@ -7664,6 +7664,26 @@ class TestSuite(abc.ABC):
                 mission_type
         )
 
+    def do_vtol_land(self,
+                     loc,
+                     speed=float('nan'),
+                     transit_alt=float('nan'),
+                     yaw=float('nan'),
+                     land_alt=float('nan'),
+                     **kwargs):
+        '''send MAV_CMD_DO_VTOL_LAND; altitudes are relative to home'''
+        self.run_cmd_int(
+            mavutil.mavlink.MAV_CMD_DO_VTOL_LAND,
+            p1=speed,
+            p3=transit_alt,
+            p4=yaw,
+            x=int(loc.lat * 1e7),
+            y=int(loc.lng * 1e7),
+            z=land_alt,
+            frame=mavutil.mavlink.MAV_FRAME_GLOBAL_RELATIVE_ALT,
+            **kwargs
+        )
+
     def run_cmd_int(self,
                     command,
                     p1=0,
