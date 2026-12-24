@@ -243,12 +243,16 @@ void AP_Networking::Port::udp_client_loop(void)
 
     connected = true;
 
-    bool active = false;
     while (true) {
-        if (!active) {
-            hal.scheduler->delay_microseconds(100);
-        }
-        active = send_receive();
+        //-- Unconditional, so the window applies between every send and not
+        //   only when a poll found nothing.  This caps the loop at 400
+        //   iterations a second, and since each iteration sends at most one
+        //   datagram it caps the datagram rate at 400/s too - which is a
+        //   feature here, frames per second being the binding constraint, but
+        //   it also adds up to 2.5ms to inbound handling because
+        //   send_receive() does both directions.
+        hal.scheduler->delay_microseconds(2500);
+        send_receive();
     }
 }
 
@@ -270,12 +274,16 @@ void AP_Networking::Port::udp_server_loop(void)
 
     GCS_SEND_TEXT(MAV_SEVERITY_INFO, "UDP[%u]: bound to %s:%u", (unsigned)state.idx, addr, unsigned(port.get()));
 
-    bool active = false;
     while (true) {
-        if (!active) {
-            hal.scheduler->delay_microseconds(100);
-        }
-        active = send_receive();
+        //-- Unconditional, so the window applies between every send and not
+        //   only when a poll found nothing.  This caps the loop at 400
+        //   iterations a second, and since each iteration sends at most one
+        //   datagram it caps the datagram rate at 400/s too - which is a
+        //   feature here, frames per second being the binding constraint, but
+        //   it also adds up to 2.5ms to inbound handling because
+        //   send_receive() does both directions.
+        hal.scheduler->delay_microseconds(2500);
+        send_receive();
     }
 }
 
@@ -298,11 +306,15 @@ void AP_Networking::Port::tcp_server_loop(void)
 
     close_on_recv_error = true;
 
-    bool active = false;
     while (true) {
-        if (!active) {
-            hal.scheduler->delay_microseconds(100);
-        }
+        //-- Unconditional, so the window applies between every send and not
+        //   only when a poll found nothing.  This caps the loop at 400
+        //   iterations a second, and since each iteration sends at most one
+        //   datagram it caps the datagram rate at 400/s too - which is a
+        //   feature here, frames per second being the binding constraint, but
+        //   it also adds up to 2.5ms to inbound handling because
+        //   send_receive() does both directions.
+        hal.scheduler->delay_microseconds(2500);
         if (sock == nullptr) {
             sock = listen_sock->accept(100);
             if (sock != nullptr) {
@@ -322,7 +334,7 @@ void AP_Networking::Port::tcp_server_loop(void)
             }
         }
         if (sock != nullptr) {
-            active = send_receive();
+            send_receive();
         }
     }
 }
@@ -336,11 +348,15 @@ void AP_Networking::Port::tcp_client_loop(void)
 
     close_on_recv_error = true;
 
-    bool active = false;
     while (true) {
-        if (!active) {
-            hal.scheduler->delay_microseconds(100);
-        }
+        //-- Unconditional, so the window applies between every send and not
+        //   only when a poll found nothing.  This caps the loop at 400
+        //   iterations a second, and since each iteration sends at most one
+        //   datagram it caps the datagram rate at 400/s too - which is a
+        //   feature here, frames per second being the binding constraint, but
+        //   it also adds up to 2.5ms to inbound handling because
+        //   send_receive() does both directions.
+        hal.scheduler->delay_microseconds(2500);
         if (sock == nullptr) {
             sock = NEW_NOTHROW SocketAPM(false);
             if (sock == nullptr) {
@@ -365,7 +381,7 @@ void AP_Networking::Port::tcp_client_loop(void)
             }
         }
         if (sock != nullptr && connected) {
-            active = send_receive();
+            send_receive();
         }
     }
 }
