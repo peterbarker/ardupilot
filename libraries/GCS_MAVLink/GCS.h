@@ -332,9 +332,7 @@ public:
     bool is_active() const {
         return GCS_MAVLINK::active_channel_mask() & (1 << (chan-MAVLINK_COMM_0));
     }
-    bool is_streaming() const {
-        return sending_bucket_id != no_bucket_to_send;
-    }
+    bool is_streaming() const;
 
     mavlink_channel_t get_chan() const { return chan; }
     uint32_t get_last_heartbeat_time() const { return last_heartbeat_time; };
@@ -582,6 +580,7 @@ protected:
         NOSTREAMOVERRIDE          = (1U << 2),  // ignore REQUEST_DATA_STREAM messages (eg. from GCSs)
         FORWARD_BAD_CRC           = (1U << 3),  // forward mavlink packets that don't pass CRC
         UNICAST                   = (1U << 4),  // addressed forwarding only; no default telemetry streams
+        SPREAD_STREAMS            = (1U << 5),  // spread each stream bucket's messages across its interval
     };
     bool option_enabled(Option option) const {
         return options & static_cast<uint16_t>(option);
@@ -954,19 +953,23 @@ private:
     // cache of which deferred message should be sent next:
     int8_t next_deferred_message_to_send_cache = -1;
 
+    // each bucket works through its messages in ap_message order
+    // once per interval; a cycle is due interval_ms after last_sent_ms
     struct deferred_message_bucket_t {
         Bitmask<MSG_LAST> ap_message_ids;
         uint16_t interval_ms;
         uint16_t last_sent_ms; // from AP_HAL::millis16()
+        int16_t last_id_sent;  // last ap_message sent this cycle, -1 if none
+        uint8_t num_sent;      // messages sent this cycle
     };
     deferred_message_bucket_t deferred_message_bucket[10];
-    static const uint8_t no_bucket_to_send = -1;
-    static const ap_message no_message_to_send = (ap_message)-1;
-    uint8_t sending_bucket_id = no_bucket_to_send;
-    Bitmask<MSG_LAST> bucket_message_ids_to_send;
 
-    ap_message next_deferred_bucket_message_to_send(uint16_t now16_ms);
-    void find_next_bucket_to_send(uint16_t now16_ms);
+    // returns the bucket whose next message is most overdue, or -1
+    // if none is due; id is set to that message
+    int8_t next_deferred_bucket_message_to_send(uint16_t now16_ms, ap_message &id);
+    // record id as sent from bucket, starting its next cycle if done
+    void bucket_message_sent(uint8_t bucket, ap_message id, uint16_t now16_ms);
+    void start_next_bucket_cycle(deferred_message_bucket_t &bucket, uint16_t now16_ms);
     void remove_message_from_bucket(int8_t bucket, ap_message id);
 
     // bitmask of IDs the code has spontaneously decided it wants to

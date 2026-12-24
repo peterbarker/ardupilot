@@ -1305,40 +1305,64 @@ uint16_t GCS_MAVLINK::get_reschedule_interval_ms(const deferred_message_bucket_t
     return interval_ms;
 }
 
-// typical runtime on fmuv3: 5 microseconds for 3 buckets
-void GCS_MAVLINK::find_next_bucket_to_send(uint16_t now16_ms)
+bool GCS_MAVLINK::is_streaming() const
+{
+    for (uint8_t i=0; i<ARRAY_SIZE(deferred_message_bucket); i++) {
+        if (deferred_message_bucket[i].interval_ms != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int8_t GCS_MAVLINK::next_deferred_bucket_message_to_send(uint16_t now16_ms, ap_message &id)
 {
 #if GCS_DEBUG_SEND_MESSAGE_TIMINGS
     void *data = hal.scheduler->disable_interrupts_save();
     uint32_t start_us = AP_HAL::micros();
 #endif
 
-    // all done sending this bucket... find another bucket...
-    sending_bucket_id = no_bucket_to_send;
-    uint16_t ms_before_send_next_bucket_to_send = UINT16_MAX;
+    const bool spread = option_enabled(Option::SPREAD_STREAMS);
+    int8_t ret = -1;
+    uint16_t most_overdue_ms = 0;
     for (uint8_t i=0; i<ARRAY_SIZE(deferred_message_bucket); i++) {
-        if (deferred_message_bucket[i].ap_message_ids.count() == 0) {
-            // no entries
+        deferred_message_bucket_t &bucket = deferred_message_bucket[i];
+        if (bucket.interval_ms == 0) {
+            // unused bucket
             continue;
         }
-        const uint16_t interval = get_reschedule_interval_ms(deferred_message_bucket[i]);
-        const uint16_t ms_since_last_sent = now16_ms - deferred_message_bucket[i].last_sent_ms;
-        uint16_t ms_before_send_this_bucket;
-        if (ms_since_last_sent > interval) {
-            // should already have sent this bucket!
-            ms_before_send_this_bucket = 0;
-        } else {
-            ms_before_send_this_bucket = interval - ms_since_last_sent;
+        int16_t next = bucket.ap_message_ids.first_set_from(bucket.last_id_sent + 1);
+        if (next == -1) {
+            // the rest of this cycle's messages were removed from
+            // the bucket
+            start_next_bucket_cycle(bucket, now16_ms);
+            next = bucket.ap_message_ids.first_set();
         }
-        if (ms_before_send_this_bucket < ms_before_send_next_bucket_to_send) {
-            sending_bucket_id = i;
-            ms_before_send_next_bucket_to_send = ms_before_send_this_bucket;
+        const uint16_t interval = get_reschedule_interval_ms(bucket);
+        const uint16_t ms_since_last_sent = now16_ms - bucket.last_sent_ms;
+        if (ms_since_last_sent < interval) {
+            // not time to start this bucket's cycle
+            continue;
         }
-    }
-    if (sending_bucket_id != no_bucket_to_send) {
-        bucket_message_ids_to_send = deferred_message_bucket[sending_bucket_id].ap_message_ids;
-    } else {
-        bucket_message_ids_to_send.clearall();
+        uint16_t overdue_ms = ms_since_last_sent - interval;
+        if (spread) {
+            // message k of n is due k/n of the way through the
+            // cycle.  Long intervals spread over less than the whole
+            // interval so the cycle stays well within millis16
+            const uint16_t window_ms = MIN(interval, uint16_t((UINT16_MAX - interval) / 2));
+            const uint16_t count = bucket.ap_message_ids.count();
+            const uint16_t k = MIN(uint16_t(bucket.num_sent), uint16_t(count - 1));
+            const uint16_t offset_ms = uint32_t(window_ms) * k / count;
+            if (overdue_ms < offset_ms) {
+                continue;
+            }
+            overdue_ms -= offset_ms;
+        }
+        if (ret == -1 || overdue_ms > most_overdue_ms) {
+            ret = i;
+            most_overdue_ms = overdue_ms;
+            id = (ap_message)next;
+        }
     }
 
 #if GCS_DEBUG_SEND_MESSAGE_TIMINGS
@@ -1348,31 +1372,33 @@ void GCS_MAVLINK::find_next_bucket_to_send(uint16_t now16_ms)
         try_send_message_stats.fnbts_maxtime = delta_us;
     }
 #endif
+
+    return ret;
 }
 
-ap_message GCS_MAVLINK::next_deferred_bucket_message_to_send(uint16_t now16_ms)
+void GCS_MAVLINK::start_next_bucket_cycle(deferred_message_bucket_t &bucket, uint16_t now16_ms)
 {
-    if (sending_bucket_id == no_bucket_to_send) {
-        // could happen if all streamrates are zero?
-        return no_message_to_send;
+    // we try to keep output on a regular clock to avoid
+    // user support questions:
+    const uint16_t interval_ms = get_reschedule_interval_ms(bucket);
+    bucket.last_sent_ms += interval_ms;
+    // but we do not want to try to catch up too much:
+    if (uint16_t(now16_ms - bucket.last_sent_ms) > interval_ms) {
+        bucket.last_sent_ms = now16_ms;
     }
+    bucket.last_id_sent = -1;
+    bucket.num_sent = 0;
+}
 
-    const uint16_t ms_since_last_sent = now16_ms - deferred_message_bucket[sending_bucket_id].last_sent_ms;
-    if (ms_since_last_sent < get_reschedule_interval_ms(deferred_message_bucket[sending_bucket_id])) {
-        // not time to send this bucket
-        return no_message_to_send;
+void GCS_MAVLINK::bucket_message_sent(uint8_t bucket_id, ap_message id, uint16_t now16_ms)
+{
+    deferred_message_bucket_t &bucket = deferred_message_bucket[bucket_id];
+    bucket.last_id_sent = id;
+    bucket.num_sent++;
+    if (bucket.ap_message_ids.first_set_from(id + 1) == -1) {
+        // we sent everything in the bucket.  Reschedule it.
+        start_next_bucket_cycle(bucket, now16_ms);
     }
-
-    const int16_t next = bucket_message_ids_to_send.first_set();
-    if (next == -1) {
-        // should not happen
-#if CONFIG_HAL_BOARD == HAL_BOARD_SITL
-        AP_HAL::panic("next_deferred_bucket_message_to_send called on empty bucket");
-#endif
-        find_next_bucket_to_send(now16_ms);
-        return no_message_to_send;
-    }
-    return (ap_message)next;
 }
 
 // call try_send_message if appropriate.  Incorporates debug code to
@@ -1673,24 +1699,13 @@ void GCS_MAVLINK::update_send()
             continue;
         }
 
-        ap_message next = next_deferred_bucket_message_to_send(start16);
-        if (next != no_message_to_send) {
+        ap_message next;
+        const int8_t bucket = next_deferred_bucket_message_to_send(start16, next);
+        if (bucket != -1) {
             if (!do_try_send_message(next)) {
                 break;
             }
-            bucket_message_ids_to_send.clear(next);
-            if (bucket_message_ids_to_send.count() == 0) {
-                // we sent everything in the bucket.  Reschedule it.
-                // we try to keep output on a regular clock to avoid
-                // user support questions:
-                const uint16_t interval_ms = get_reschedule_interval_ms(deferred_message_bucket[sending_bucket_id]);
-                deferred_message_bucket[sending_bucket_id].last_sent_ms += interval_ms;
-                // but we do not want to try to catch up too much:
-                if (uint16_t(start16 - deferred_message_bucket[sending_bucket_id].last_sent_ms) > interval_ms) {
-                    deferred_message_bucket[sending_bucket_id].last_sent_ms = start16;
-                }
-                find_next_bucket_to_send(start16);
-            }
+            bucket_message_sent(bucket, next, start16);
 #if GCS_DEBUG_SEND_MESSAGE_TIMINGS
                 const uint32_t stop = AP_HAL::micros();
                 const uint32_t delta = stop - retry_deferred_body_start;
@@ -1721,29 +1736,17 @@ void GCS_MAVLINK::update_send()
 
 void GCS_MAVLINK::remove_message_from_bucket(int8_t bucket, ap_message id)
 {
-    deferred_message_bucket[bucket].ap_message_ids.clear(id);
-    if (deferred_message_bucket[bucket].ap_message_ids.count() == 0) {
+    deferred_message_bucket_t &b = deferred_message_bucket[bucket];
+    b.ap_message_ids.clear(id);
+    if (b.ap_message_ids.count() == 0) {
         // bucket empty.  Free it:
-        deferred_message_bucket[bucket].interval_ms = 0;
-        deferred_message_bucket[bucket].last_sent_ms = 0;
-    }
-
-    if (bucket == sending_bucket_id) {
-        bucket_message_ids_to_send.clear(id);
-        if (bucket_message_ids_to_send.count() == 0) {
-            find_next_bucket_to_send(AP_HAL::millis16());
-        } else {
-#if CONFIG_HAL_BOARD == HAL_BOARD_SITL
-            if (deferred_message_bucket[bucket].interval_ms == 0 &&
-                deferred_message_bucket[bucket].last_sent_ms == 0) {
-                // we just freed this bucket!  this would mean that
-                // somehow our messages-still-to-send was a superset
-                // of the messages in the bucket we were sending,
-                // which would be bad.
-                INTERNAL_ERROR(AP_InternalError::error_t::flow_of_control);
-            }
-#endif
-        }
+        b.interval_ms = 0;
+        b.last_sent_ms = 0;
+        b.last_id_sent = -1;
+        b.num_sent = 0;
+    } else if (int16_t(id) <= b.last_id_sent && b.num_sent > 0) {
+        // already sent this cycle; keep the spacing of the rest right
+        b.num_sent--;
     }
 }
 
@@ -1838,15 +1841,12 @@ bool GCS_MAVLINK::set_ap_message_interval(enum ap_message id, uint16_t interval_
         // allocate a bucket for this interval
         deferred_message_bucket[empty_bucket_id].interval_ms = interval_ms;
         deferred_message_bucket[empty_bucket_id].last_sent_ms = AP_HAL::millis16();
+        deferred_message_bucket[empty_bucket_id].last_id_sent = -1;
+        deferred_message_bucket[empty_bucket_id].num_sent = 0;
         closest_bucket = empty_bucket_id;
     }
 
     deferred_message_bucket[closest_bucket].ap_message_ids.set(id);
-
-    if (sending_bucket_id == no_bucket_to_send) {
-        sending_bucket_id = closest_bucket;
-        bucket_message_ids_to_send = deferred_message_bucket[closest_bucket].ap_message_ids;
-    }
 
     return true;
 }
