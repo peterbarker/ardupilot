@@ -151,6 +151,20 @@ public:
         return -1;
     }
 
+    // return first bit set at or after start, or -1 if none set
+    int16_t first_set_from(uint16_t start) const {
+        for (uint16_t i=start/32; i<NUMWORDS; i++) {
+            uint32_t word = bits[i];
+            if (i == start/32) {
+                word &= ~((1U << (start % 32)) - 1);
+            }
+            if (word != 0) {
+                return i*32 + __builtin_ffs(word) - 1;
+            }
+        }
+        return -1;
+    }
+
     // return number of bits available
     uint16_t size() const {
         return NUMBITS;

@@ -105,6 +105,41 @@ void bitmask_setall(void)
     EXPECT_EQ(0, x.count());
 }
 
+template<int N>
+void bitmask_first_set_from(void)
+{
+    Bitmask<N> x;
+    EXPECT_EQ(-1, x.first_set_from(0));
+    EXPECT_EQ(-1, x.first_set_from(N-1));
+    EXPECT_EQ(-1, x.first_set_from(N));
+    x.set(0);
+    x.set(5);
+    x.set(N-1);
+    EXPECT_EQ(0, x.first_set_from(0));
+    EXPECT_EQ(5, x.first_set_from(1));
+    EXPECT_EQ(5, x.first_set_from(5));
+    EXPECT_EQ(N-1, x.first_set_from(6));
+    EXPECT_EQ(N-1, x.first_set_from(N-1));
+    EXPECT_EQ(-1, x.first_set_from(N));
+    // walk every bit, crossing the word boundaries
+    x.setall();
+    for (int i=0; i<N; i++) {
+        EXPECT_EQ(i, x.first_set_from(i));
+    }
+    x.clearall();
+    x.set(N-1);
+    for (int i=0; i<N; i++) {
+        EXPECT_EQ(N-1, x.first_set_from(i));
+    }
+}
+
+TEST(Bitmask, FirstSetFrom31) { bitmask_first_set_from<31>(); }
+TEST(Bitmask, FirstSetFrom32) { bitmask_first_set_from<32>(); }
+TEST(Bitmask, FirstSetFrom33) { bitmask_first_set_from<33>(); }
+TEST(Bitmask, FirstSetFrom63) { bitmask_first_set_from<63>(); }
+TEST(Bitmask, FirstSetFrom64) { bitmask_first_set_from<64>(); }
+TEST(Bitmask, FirstSetFrom65) { bitmask_first_set_from<65>(); }
+
 TEST(Bitmask, SetAll31) { bitmask_setall<31>(); }
 TEST(Bitmask, SetAll32) { bitmask_setall<32>(); }
 TEST(Bitmask, SetAll33) { bitmask_setall<33>(); }
