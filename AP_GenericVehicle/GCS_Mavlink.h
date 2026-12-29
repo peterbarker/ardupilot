@@ -35,7 +35,13 @@ protected:
 
 private:
 
-    uint8_t base_mode() const override { return MAV_MODE_FLAG_CUSTOM_MODE_ENABLED; }
+    uint8_t base_mode() const override {
+        uint8_t ret = MAV_MODE_FLAG_CUSTOM_MODE_ENABLED;
+        if (hal.util->get_soft_armed()) {
+            ret |= MAV_MODE_FLAG_SAFETY_ARMED;
+        }
+        return ret;
+    }
     MAV_STATE vehicle_system_status() const override { return MAV_STATE_ACTIVE; }
 
 };
