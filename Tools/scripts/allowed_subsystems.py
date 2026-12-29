@@ -49,6 +49,7 @@ class AllowedSubsystems(object):
         'Sub',
         'Blimp',
         'AP_GenericVehicle',
+        'AP_Blackbox',
         'Tracker',
         # vehicles -- directory names (also accepted)
         'ArduPlane',
@@ -84,6 +85,7 @@ class AllowedSubsystems(object):
         'Rover': ['Rover'],
         'Blimp': ['Blimp'],
         'AP_GenericVehicle': ['AP_GenericVehicle'],
+        'AP_Blackbox': ['AP_Blackbox'],
     }
 
     # Ordered, most-specific-first rules for paths under a top-level directory.
