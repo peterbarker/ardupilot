@@ -33,6 +33,7 @@ public:
         k_param_log_bitmask = 4,
 #endif
         k_param_ins = 9,
+        k_param_scheduler = 10,
         k_param_NavEKF2 = 11,
         k_param_NavEKF3 = 12,
         k_param_compass = 15,

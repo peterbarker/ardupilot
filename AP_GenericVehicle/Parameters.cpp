@@ -32,6 +32,12 @@ const AP_Param::Info AP_GenericVehicle::var_info[] = {
     GOBJECT(ins,                    "INS",  AP_InertialSensor),
 #endif  // AP_INERTIALSENSOR_ENABLED
 
+#if AP_SCHEDULER_ENABLED
+    // @Group: SCHED_
+    // @Path: ../libraries/AP_Scheduler/AP_Scheduler.cpp
+    GOBJECT(scheduler,              "SCHED_", AP_Scheduler),
+#endif  // AP_SCHEDULER_ENABLED
+
 #if AP_AHRS_ENABLED && HAL_NAVEKF2_AVAILABLE
     // @Group: EK2_
     // @Path: ../libraries/AP_NavEKF2/AP_NavEKF2.cpp
