@@ -49,6 +49,12 @@ const AP_Scheduler::Task AP_GenericVehicle::scheduler_tasks[] {
 #if AP_BATTERY_ENABLED
     SCHED_TASK_CLASS(AP_BattMonitor, &genericvehicle.battery,   read,              10, 300, 66),
 #endif  // AP_BATTERY_ENABLED
+#if HAL_LOGGING_ENABLED
+    SCHED_TASK_CLASS(AP_Scheduler,   &genericvehicle.scheduler, update_logging,    0.2, 100, 111),
+    SCHED_TASK(update_logging_50Hz,  50, 300, 117),
+    SCHED_TASK(update_logging_25Hz,  25, 300, 123),
+    SCHED_TASK_CLASS(AP_Logger,      &genericvehicle.logger,    periodic_tasks,    400, 300, 138),
+#endif  // HAL_LOGGING_ENABLED
 #if AP_INERTIALSENSOR_ENABLED
     SCHED_TASK_CLASS(AP_InertialSensor, &genericvehicle.ins,      periodic,          50,   50, 141),
 #endif  // AP_INERTIALSENSOR_ENABLED
@@ -56,13 +62,17 @@ const AP_Scheduler::Task AP_GenericVehicle::scheduler_tasks[] {
 void AP_GenericVehicle::get_scheduler_tasks(const AP_Scheduler::Task *&tasks, uint8_t &task_count, uint32_t &log_bit) {
     tasks = scheduler_tasks;
     task_count = ARRAY_SIZE(scheduler_tasks);
-    log_bit = log_bitx;
+    log_bit = MASK_LOG_PM;
 }
 #endif  // AP_SCHEDULER_ENABLED
 
 void AP_GenericVehicle::init_ardupilot()
 {
     notify.init();
+
+#if HAL_LOGGING_ENABLED
+    logger.setVehicle_Startup_Writer(FUNCTOR_BIND_MEMBER(&AP_GenericVehicle::Log_Write_Vehicle_Startup_Messages, void));
+#endif
 
 #if AP_BATTERY_ENABLED
     battery.init();
@@ -73,6 +83,7 @@ void AP_GenericVehicle::init_ardupilot()
 #endif
 
 #if AP_COMPASS_ENABLED
+    compass.set_log_bit(MASK_LOG_COMPASS);
     compass.init();
 #endif
 
@@ -93,7 +104,7 @@ void AP_GenericVehicle::init_ardupilot()
 #endif
 
 #if AP_BARO_ENABLED
-    barometer.set_log_baro_bit(-1);
+    barometer.set_log_baro_bit(MASK_LOG_IMU);
     barometer.calibrate();
 #endif
 }

@@ -10,6 +10,16 @@ class AP_GenericVehicle : public AP_Vehicle {
 public:
     AP_GenericVehicle();
 
+    // bits in LOG_BITMASK
+    enum LogBit : uint32_t {
+        MASK_LOG_ATTITUDE = (1U<<0),
+        MASK_LOG_GPS      = (1U<<1),
+        MASK_LOG_IMU      = (1U<<2),
+        MASK_LOG_PM       = (1U<<3),
+        MASK_LOG_COMPASS  = (1U<<4),
+        MASK_LOG_CURRENT  = (1U<<5),
+    };
+
     Parameters g;
     static const AP_Param::Info var_info[];
     AP_Param param_loader {var_info};
@@ -28,7 +38,6 @@ public:
 
 #if AP_SCHEDULER_ENABLED
     static const AP_Scheduler::Task scheduler_tasks[];
-    uint32_t log_bitx;
     void get_scheduler_tasks(const AP_Scheduler::Task *&tasks, uint8_t &task_count, uint32_t &log_bit) override;
 #endif
 
@@ -41,7 +50,7 @@ public:
 #if AP_BATTERY_ENABLED
     // there are no failsafe actions, but the library calls the handler
     void handle_battery_failsafe(const char *type_str, const int8_t action) {}
-    AP_BattMonitor battery{UINT32_MAX,  // logged if any bit in LOG_BITMASK is set
+    AP_BattMonitor battery{MASK_LOG_CURRENT,
                            FUNCTOR_BIND_MEMBER(&AP_GenericVehicle::handle_battery_failsafe, void, const char*, const int8_t),
                            nullptr};
 #endif
@@ -57,6 +66,13 @@ private:
         return log_structure;
     }
     uint8_t get_num_log_structures() const override;
+    void Log_Write_Vehicle_Startup_Messages();
+    void update_logging_25Hz();
+    void update_logging_50Hz();
+#endif
+
+#if AP_GPS_ENABLED
+    uint32_t gps_log_bit() const override { return MASK_LOG_GPS; }
 #endif
 
 #if AP_AHRS_ENABLED

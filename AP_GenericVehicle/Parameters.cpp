@@ -21,7 +21,8 @@ const AP_Param::Info AP_GenericVehicle::var_info[] = {
 #if HAL_LOGGING_ENABLED
     // @Param: LOG_BITMASK
     // @DisplayName: Log bitmask
-    // @Description: yes
+    // @Description: Bitmap of what log types to enable in on-board logger
+    // @Bitmask: 0:Attitude and EKF,1:GPS,2:IMU and barometer,3:Performance,4:Compass,5:Battery
     // @User: Standard
     GSCALAR(log_bitmask,    "LOG_BITMASK",          65535),
 #endif
