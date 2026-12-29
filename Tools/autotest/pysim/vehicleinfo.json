@@ -727,6 +727,11 @@
             "xyzzy": {
                 "configure_target": "sitl_genericvehicle",
                 "waf_target": "bin/genericvehicle"
+            },
+            "blackbox": {
+                "model": "plane",
+                "configure_target": "sitl_genericvehicle",
+                "waf_target": "bin/blackbox"
             }
         }
     },
