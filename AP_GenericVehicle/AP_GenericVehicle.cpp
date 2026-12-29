@@ -49,6 +49,9 @@ const AP_Scheduler::Task AP_GenericVehicle::scheduler_tasks[] {
 #if AP_BATTERY_ENABLED
     SCHED_TASK_CLASS(AP_BattMonitor, &genericvehicle.battery,   read,              10, 300, 66),
 #endif  // AP_BATTERY_ENABLED
+#if AP_AHRS_ENABLED
+    SCHED_TASK(set_home_if_unset,     1, 100, 90),
+#endif  // AP_AHRS_ENABLED
 #if HAL_LOGGING_ENABLED
     SCHED_TASK_CLASS(AP_Scheduler,   &genericvehicle.scheduler, update_logging,    0.2, 100, 111),
     SCHED_TASK(update_logging_50Hz,  50, 300, 117),
@@ -114,6 +117,19 @@ void AP_GenericVehicle::ahrs_update()
 {
     // skip the INS update, as it has its own task
     ahrs.update(true);
+}
+
+// set home to the first position we have
+void AP_GenericVehicle::set_home_if_unset()
+{
+    if (ahrs.home_is_set()) {
+        return;
+    }
+    Location loc;
+    if (!ahrs.get_location(loc)) {
+        return;
+    }
+    UNUSED_RESULT(ahrs.set_home(loc));  // tried again if it fails
 }
 #endif
 

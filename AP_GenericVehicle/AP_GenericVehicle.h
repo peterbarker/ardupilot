@@ -77,6 +77,7 @@ private:
 
 #if AP_AHRS_ENABLED
     void ahrs_update();
+    void set_home_if_unset();
 #endif
 
 #if AP_COMPASS_ENABLED
