@@ -40,6 +40,7 @@ public:
         k_param_sitl = 14,
         k_param_compass = 15,
         k_param_battery = 16,
+        k_param_subclass_params = 17,
     };
 
     AP_Int16 format_version;

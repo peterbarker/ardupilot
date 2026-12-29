@@ -12,26 +12,17 @@
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-#include "AP_GenericVehicle.h"
+#include "instance.h"
 
 #include <AP_AdvancedFailsafe/AP_AdvancedFailsafe.h>
-
-#define FORCE_VERSION_H_INCLUDE
-#include "version.h"
-#undef FORCE_VERSION_H_INCLUDE
-
-const AP_HAL::HAL& hal = AP_HAL::get_HAL();
-
-AP_GenericVehicle genericvehicle;
-AP_Vehicle& vehicle = genericvehicle;
 
 AP_GenericVehicle::AP_GenericVehicle()
 {
 }
 
 #if AP_SCHEDULER_ENABLED
-#define SCHED_TASK(func, rate_hz, max_time_micros, priority) SCHED_TASK_CLASS(AP_GenericVehicle, &genericvehicle, func, rate_hz, max_time_micros, priority)
-#define FAST_TASK(func) FAST_TASK_CLASS(AP_GenericVehicle, &genericvehicle, func)
+#define SCHED_TASK(func, rate_hz, max_time_micros, priority) SCHED_TASK_CLASS(AP_GenericVehicle, (AP_GenericVehicle*)&genericvehicle, func, rate_hz, max_time_micros, priority)
+#define FAST_TASK(func) FAST_TASK_CLASS(AP_GenericVehicle, (AP_GenericVehicle*)&genericvehicle, func)
 const AP_Scheduler::Task AP_GenericVehicle::scheduler_tasks[] {
 #if AP_INERTIALSENSOR_ENABLED
     FAST_TASK_CLASS(AP_InertialSensor, &genericvehicle.ins, update),
@@ -151,5 +142,3 @@ void AP_GenericVehicle::update_compass()
 bool AP_AdvancedFailsafe::gcs_terminate(bool should_terminate, const char *reason) {return false;}
 AP_AdvancedFailsafe *AP::advancedfailsafe() { return nullptr; }
 #endif  // AP_ADVANCEDFAILSAFE_ENABLED
-
-AP_HAL_MAIN_CALLBACKS(&genericvehicle);

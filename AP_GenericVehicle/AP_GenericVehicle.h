@@ -55,7 +55,22 @@ public:
                            nullptr};
 #endif
 
+    // parameters belonging to a subclass, which should set both of
+    // these in its constructor. The names get no prefix.
+    void *subclass_params;
+    const AP_Param::GroupInfo *subclass_var_info;
+
 protected:
+
+#if AP_AHRS_ENABLED
+    // called at the main loop rate
+    virtual void ahrs_update();
+#endif
+
+#if HAL_LOGGING_ENABLED
+    virtual void update_logging_25Hz();
+    virtual void update_logging_50Hz();
+#endif
 
 private:
 
@@ -67,8 +82,6 @@ private:
     }
     uint8_t get_num_log_structures() const override;
     void Log_Write_Vehicle_Startup_Messages();
-    void update_logging_25Hz();
-    void update_logging_50Hz();
 #endif
 
 #if AP_GPS_ENABLED
@@ -76,7 +89,6 @@ private:
 #endif
 
 #if AP_AHRS_ENABLED
-    void ahrs_update();
     void set_home_if_unset();
 #endif
 
@@ -84,5 +96,3 @@ private:
     void update_compass();
 #endif
 };
-
-extern AP_GenericVehicle genericvehicle;

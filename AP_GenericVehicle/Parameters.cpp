@@ -1,4 +1,4 @@
-#include "AP_GenericVehicle.h"
+#include "instance.h"
 
 const AP_Param::Info AP_GenericVehicle::var_info[] = {
     // @Param: FORMAT_VERSION
@@ -72,6 +72,9 @@ const AP_Param::Info AP_GenericVehicle::var_info[] = {
     // @Path: ../libraries/AP_BattMonitor/AP_BattMonitor.cpp
     GOBJECT(battery,                "BATT", AP_BattMonitor),
 #endif  // AP_BATTERY_ENABLED
+
+    // parameters of a subclass, if it has any; documented there
+    GOBJECTVARPTR(subclass_params, "", &genericvehicle.subclass_var_info),
 
     AP_VAREND
 };
