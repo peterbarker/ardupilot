@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+# encoding: utf-8
+
+def build(bld):
+    # AP_GenericVehicle's sources are compiled again for this program, as
+    # they contain tables which depend on the class of the vehicle object
+    base = bld.path.parent.find_dir('AP_GenericVehicle')
+
+    bld.ap_program(
+        program_name='blackbox',
+        # not in the "bin" group, as this can not be built for boards
+        # with servo outputs
+        program_groups=['blackbox'],
+        program_dir='bin',
+        ap_build_type='AP_GenericVehicle',
+        source=bld.path.ant_glob('*.cpp') + base.ant_glob('*.cpp', excl='main.cpp'),
+        includes=[bld.path.parent],
+        defines=[
+            'AP_GENERICVEHICLE_CLASS=AP_Blackbox',
+            'AP_GENERICVEHICLE_CLASS_HEADER=<AP_Blackbox/AP_Blackbox.h>',
+        ],
+        use='AP_GenericVehicle_libs',
+    )
