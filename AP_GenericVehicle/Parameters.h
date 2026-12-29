@@ -37,6 +37,7 @@ public:
         k_param_NavEKF2 = 11,
         k_param_NavEKF3 = 12,
         k_param_notify = 13,
+        k_param_sitl = 14,
         k_param_compass = 15,
         k_param_battery = 16,
     };

@@ -54,6 +54,12 @@ const AP_Param::Info AP_GenericVehicle::var_info[] = {
     // @Path: ../libraries/AP_Notify/AP_Notify.cpp
     GOBJECT(notify,                 "NTF_", AP_Notify),
 
+#if AP_SIM_ENABLED
+    // @Group: SIM_
+    // @Path: ../libraries/SITL/SITL.cpp
+    GOBJECT(sitl,                   "SIM_", SITL::SIM),
+#endif  // AP_SIM_ENABLED
+
 #if AP_COMPASS_ENABLED
     // @Group: COMPASS_
     // @Path: ../libraries/AP_Compass/AP_Compass.cpp
