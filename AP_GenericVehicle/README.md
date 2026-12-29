@@ -4,7 +4,7 @@ A vehicle with sensors, state estimation, logging and MAVLink, but no flight
 logic, RC input or servo outputs.
 
 It can be used as it is, or as the base class for something more specialised.
-A subclass has its own directory, with:
+`AP_Blackbox` is an example. A subclass has its own directory, with:
 
 - a class derived from `AP_GenericVehicle`. It may override `init_ardupilot()`,
   `ahrs_update()` (called at the main loop rate), `update_logging_25Hz()` and
