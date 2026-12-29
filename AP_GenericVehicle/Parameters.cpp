@@ -50,6 +50,10 @@ const AP_Param::Info AP_GenericVehicle::var_info[] = {
     GOBJECTN(ahrs.ekf3.EKF3, NavEKF3, "EK3_", NavEKF3),
 #endif  // AP_AHRS_ENABLED && HAL_NAVEKF3_AVAILABLE
 
+    // @Group: NTF_
+    // @Path: ../libraries/AP_Notify/AP_Notify.cpp
+    GOBJECT(notify,                 "NTF_", AP_Notify),
+
 #if AP_COMPASS_ENABLED
     // @Group: COMPASS_
     // @Path: ../libraries/AP_Compass/AP_Compass.cpp

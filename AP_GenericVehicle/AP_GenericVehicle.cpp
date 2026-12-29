@@ -62,6 +62,8 @@ void AP_GenericVehicle::get_scheduler_tasks(const AP_Scheduler::Task *&tasks, ui
 
 void AP_GenericVehicle::init_ardupilot()
 {
+    notify.init();
+
 #if AP_BATTERY_ENABLED
     battery.init();
 #endif
